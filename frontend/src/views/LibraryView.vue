@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import { api, type Source } from '../api/client'
 
@@ -13,15 +13,26 @@ const page = ref(0)
 const hasNextPage = ref(false)
 const loading = ref(false)
 const uploading = ref(false)
+const retryingSourceId = ref<string | null>(null)
 const listError = ref('')
+const indexRetryError = ref('')
 const uploadError = ref('')
 const uploadMessage = ref('')
+const operationInProgress = computed(() => loading.value || uploading.value || retryingSourceId.value !== null)
+const pendingIndexes = computed(() => sources.value.some((source) => source.index_status === 'pending'))
+const indexStatuses = {
+  pending: { label: '等待索引', style: 'bg-amber-50 text-amber-700' },
+  ready: { label: '可检索', style: 'bg-brand-50 text-brand-700' },
+  failed: { label: '索引失败', style: 'bg-rose-50 text-rose-700' },
+}
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const sizeFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
 
 async function loadSources(nextPage = page.value) {
+  if (loading.value || retryingSourceId.value !== null) return
   loading.value = true
   listError.value = ''
+  indexRetryError.value = ''
   try {
     const rows = await api.listSources(pageSize + 1, nextPage * pageSize)
     sources.value = rows.slice(0, pageSize)
@@ -34,6 +45,20 @@ async function loadSources(nextPage = page.value) {
   }
 }
 
+async function retryIndex(source: Source) {
+  if (operationInProgress.value || source.index_status !== 'failed') return
+  retryingSourceId.value = source.id
+  indexRetryError.value = ''
+  try {
+    const updatedSource = await api.retrySourceIndex(source.id)
+    sources.value = sources.value.map((item) => item.id === source.id ? updatedSource : item)
+  } catch (error) {
+    indexRetryError.value = error instanceof Error ? error.message : '无法重试索引'
+  } finally {
+    retryingSourceId.value = null
+  }
+}
+
 function selectFile(event: Event) {
   const input = event.target as HTMLInputElement
   selectedFile.value = input.files?.[0] ?? null
@@ -43,7 +68,7 @@ function selectFile(event: Event) {
 
 async function upload() {
   const file = selectedFile.value
-  if (!file || uploading.value || loading.value) return
+  if (!file || operationInProgress.value) return
 
   uploadError.value = ''
   uploadMessage.value = ''
@@ -86,19 +111,26 @@ onMounted(() => loadSources())
     <section class="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_360px]">
       <article class="panel min-w-0 overflow-hidden">
         <div class="flex items-center justify-between gap-3 border-b border-ink-100 p-5">
-          <h3 class="panel-heading">全部素材</h3>
-          <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="loading || uploading" @click="loadSources()">
+          <div>
+            <h3 class="panel-heading">全部素材</h3>
+            <p v-if="pendingIndexes" class="mt-1 text-xs text-ink-500">
+              索引在后台处理。点击「刷新」查看结果。
+            </p>
+          </div>
+          <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="operationInProgress" @click="loadSources()">
             刷新
           </button>
         </div>
         <p v-if="listError" role="alert" class="px-5 py-3 text-sm text-rose-700">{{ listError }}</p>
+        <p v-if="indexRetryError" role="alert" class="px-5 py-3 text-sm text-rose-700">{{ indexRetryError }}</p>
         <div class="overflow-x-auto" :aria-busy="loading">
-          <table class="w-full min-w-[560px] text-left">
+          <table class="w-full min-w-[650px] text-left">
             <thead class="bg-ink-50 text-[11px] font-medium text-ink-500">
               <tr>
                 <th scope="col" class="px-5 py-3">文件名</th>
                 <th scope="col" class="px-5 py-3">大小</th>
                 <th scope="col" class="px-5 py-3">来源</th>
+                <th scope="col" class="px-5 py-3">索引状态</th>
                 <th scope="col" class="px-5 py-3">导入时间</th>
               </tr>
             </thead>
@@ -111,10 +143,26 @@ onMounted(() => loadSources())
                     class="text-brand-700 underline underline-offset-2">原始来源</a>
                   <span v-else>本地文件</span>
                 </td>
+                <td class="px-5 py-3">
+                  <span
+                    class="inline-flex whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium"
+                    :class="indexStatuses[source.index_status].style"
+                  >{{ indexStatuses[source.index_status].label }}</span>
+                  <p v-if="source.index_error" class="mt-1 break-words text-xs text-rose-700">{{ source.index_error }}</p>
+                  <button
+                    v-if="source.index_status === 'failed'"
+                    type="button"
+                    class="btn-secondary mt-2 whitespace-nowrap px-3 py-1.5 text-xs"
+                    :disabled="operationInProgress"
+                    @click="retryIndex(source)"
+                  >
+                    {{ retryingSourceId === source.id ? '正在提交…' : '重试索引' }}
+                  </button>
+                </td>
                 <td class="whitespace-nowrap px-5 py-3">{{ dateFormat.format(new Date(source.created_at)) }}</td>
               </tr>
               <tr v-if="!sources.length && !listError">
-                <td colspan="4" class="px-5 py-14 text-center text-ink-500">
+                <td colspan="5" class="px-5 py-14 text-center text-ink-500">
                   {{ loading ? '正在加载素材…' : '还没有素材' }}
                 </td>
               </tr>
@@ -122,9 +170,9 @@ onMounted(() => loadSources())
           </table>
         </div>
         <div v-if="page > 0 || hasNextPage" class="flex justify-end gap-2 border-t border-ink-100 p-4">
-          <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="page === 0 || loading || uploading"
+          <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="page === 0 || operationInProgress"
             @click="loadSources(page - 1)">上一页</button>
-          <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!hasNextPage || loading || uploading"
+          <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!hasNextPage || operationInProgress"
             @click="loadSources(page + 1)">下一页</button>
         </div>
       </article>
@@ -143,7 +191,7 @@ onMounted(() => loadSources())
             maxlength="2083" :disabled="uploading"
             class="w-full rounded-xl border border-ink-200 px-3 py-2 text-sm text-ink-800" />
         </div>
-        <button type="submit" class="btn-primary" :disabled="!selectedFile || uploading || loading">
+        <button type="submit" class="btn-primary" :disabled="!selectedFile || operationInProgress">
           {{ uploading ? '正在上传…' : '上传素材' }}
         </button>
         <p v-if="uploadError" role="alert" class="text-sm text-rose-700">{{ uploadError }}</p>

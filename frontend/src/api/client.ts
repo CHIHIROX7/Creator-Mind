@@ -12,6 +12,8 @@ export interface Source {
   size_bytes: number
   source_url: string | null
   created_at: string
+  index_status: 'pending' | 'ready' | 'failed'
+  index_error: string | null
 }
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
@@ -116,6 +118,8 @@ export const api = {
   countSources: () => request<{ total: number }>('/sources/count', {}, { private: true }),
   listSources: (limit: number, offset: number) =>
     request<Source[]>(`/sources?limit=${limit}&offset=${offset}`, {}, { private: true }),
+  retrySourceIndex: (id: string) =>
+    request<Source>(`/sources/${encodeURIComponent(id)}/index`, { method: 'POST' }, { private: true }),
   uploadSource: (file: File, sourceUrl: string) => {
     const body = new FormData()
     body.set('file', file)

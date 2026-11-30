@@ -6,13 +6,16 @@ from uuid import UUID, uuid4
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import HttpUrl
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CsrfProtected, CurrentIdentity, DbSession
+from app.core.config import settings
 from app.models.source import Source
-from app.schemas.source import SourceCount, SourceOut
+from app.retrieval.embedding import EmbeddingError
+from app.schemas.source import SourceCount, SourceOut, SourceSearch, SourceSearchResults
+from app.services.source_index import search_sources
 from app.services.source_storage import discard_source_object, get_owned_source, put_source_object
 
 logger = logging.getLogger(__name__)
@@ -63,6 +66,7 @@ async def upload_source(
         size_bytes=file.size,
         source_url=str(source_url) if source_url is not None else None,
         object_key=f"sources/{asset_id}{suffix}",
+        index_status="pending",
     )
     object_key = source.object_key
     db.add(source)
@@ -120,9 +124,41 @@ async def count_sources(db: DbSession, identity: CurrentIdentity) -> SourceCount
     return SourceCount(total=total or 0)
 
 
+@router.post("/search", response_model=SourceSearchResults, dependencies=[CsrfProtected])
+async def search_materials(
+    payload: SourceSearch, db: DbSession, identity: CurrentIdentity
+) -> SourceSearchResults:
+    if not settings.embedding_model:
+        raise HTTPException(status_code=503, detail="尚未配置素材 Embedding 模型")
+    try:
+        return await search_sources(db, identity.user.id, payload)
+    except EmbeddingError:
+        raise HTTPException(status_code=503, detail="Embedding 服务暂时不可用") from None
+
+
 @router.get("/{asset_id}", response_model=SourceOut)
 async def get_source(asset_id: UUID, db: DbSession, identity: CurrentIdentity) -> Source:
     source = await get_owned_source(db, asset_id, user_id=identity.user.id)
     if source is None:
         raise HTTPException(status_code=404, detail="素材不存在")
+    return source
+
+
+@router.post("/{asset_id}/index", response_model=SourceOut, dependencies=[CsrfProtected])
+async def queue_source_index(asset_id: UUID, db: DbSession, identity: CurrentIdentity) -> Source:
+    source = await db.scalar(
+        update(Source)
+        .where(
+            Source.id == asset_id,
+            Source.user_id == identity.user.id,
+            Source.index_status != "pending",
+        )
+        .values(
+            index_status="pending", index_error=None, index_attempts=0, next_index_at=func.now()
+        )
+        .returning(Source)
+    )
+    if source is None:
+        return await get_source(asset_id, db, identity)
+    await db.commit()
     return source

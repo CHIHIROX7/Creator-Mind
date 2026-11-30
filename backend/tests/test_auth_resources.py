@@ -35,7 +35,7 @@ async def resource_database():
         url,
         poolclass=NullPool,
         hide_parameters=True,
-        connect_args={"server_settings": {"search_path": schema}},
+        connect_args={"server_settings": {"search_path": f"{schema},public"}},
     )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     created = False
@@ -43,7 +43,7 @@ async def resource_database():
         async with engine.begin() as conn:
             await conn.execute(CreateSchema(schema))
             created = True
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(Base.metadata.create_all, checkfirst=False)
 
         async def isolated_db() -> AsyncIterator:
             async with sessions() as db:
