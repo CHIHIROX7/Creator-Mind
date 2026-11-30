@@ -1,10 +1,12 @@
 import logging
 from pathlib import PurePosixPath
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
 from pydantic import HttpUrl
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -16,7 +18,12 @@ from app.models.source import Source
 from app.retrieval.embedding import EmbeddingError
 from app.schemas.source import SourceCount, SourceOut, SourceSearch, SourceSearchResults
 from app.services.source_index import search_sources
-from app.services.source_storage import discard_source_object, get_owned_source, put_source_object
+from app.services.source_storage import (
+    discard_source_object,
+    get_owned_source,
+    put_source_object,
+    read_source_file,
+)
 
 logger = logging.getLogger(__name__)
 MAX_SOURCE_BYTES = 20 * 1024 * 1024
@@ -142,6 +149,28 @@ async def get_source(asset_id: UUID, db: DbSession, identity: CurrentIdentity) -
     if source is None:
         raise HTTPException(status_code=404, detail="素材不存在")
     return source
+
+
+@router.get("/{asset_id}/file", response_class=Response)
+async def download_source(asset_id: UUID, db: DbSession, identity: CurrentIdentity) -> Response:
+    try:
+        material = await read_source_file(db, asset_id, user_id=identity.user.id)
+    except (BotoCoreError, ClientError):
+        logger.exception("Could not read source object %s", asset_id)
+        raise HTTPException(status_code=503, detail="原文件暂时无法下载") from None
+    if material is None:
+        raise HTTPException(status_code=404, detail="素材不存在")
+
+    source, content = material
+    encoded_filename = quote(source.filename, safe="")
+    return Response(
+        content,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/{asset_id}/index", response_model=SourceOut, dependencies=[CsrfProtected])

@@ -11,7 +11,8 @@ from app.api.routes import sources
 from app.core.config import settings
 from app.models.source import Source, SourceChunk
 from app.retrieval.embedding import EmbeddingClient, EmbeddingError
-from app.services import source_storage
+from app.retrieval.parser import TextPage
+from app.services import source_index, source_storage
 from app.services.source_index import _embedding_text, _extract_chunks, index_next_source
 
 ENDPOINT = "/api/v1/sources"
@@ -128,6 +129,48 @@ async def test_unparseable_material_fails_and_only_owner_can_request_reindex(
         requeued = await alice.post(f"{material_path}/index")
         assert requeued.is_success
         assert requeued.json()["index_status"] == "pending"
+
+
+@pytest.mark.usefixtures("index_dependencies")
+async def test_invalid_extracted_text_does_not_block_following_material(
+    resource_database, monkeypatch
+) -> None:
+    def parse(_data, filename):
+        if filename == "invalid-output.txt":
+            return [TextPage("Invalid output" + chr(0))]
+        return [TextPage("A valid source.")]
+
+    embedded: list[str] = []
+
+    async def embed(_client, texts: list[str]) -> list[list[float]]:
+        embedded.extend(texts)
+        return fixed_vectors(texts)
+
+    monkeypatch.setattr(source_index, "parse_source", parse)
+    monkeypatch.setattr(EmbeddingClient, "embed", embed)
+    sessions = resource_database
+    _, token = await seed_user(sessions, "alice")
+    async with client_for(token) as client:
+        first = await client.post(
+            ENDPOINT, files={"file": ("invalid-output.txt", b"First source.", "text/plain")}
+        )
+        second = await client.post(
+            ENDPOINT, files={"file": ("following.txt", b"Second source.", "text/plain")}
+        )
+        assert first.status_code == second.status_code == 201
+
+        async with sessions() as db:
+            assert await index_next_source(db)
+            failed = (await client.get(f"{ENDPOINT}/{first.json()['id']}")).json()
+            assert failed["index_status"] == "failed"
+            assert failed["index_error"] == "提取文字包含无效字符"
+            assert not embedded
+
+            assert await index_next_source(db)
+            ready = (await client.get(f"{ENDPOINT}/{second.json()['id']}")).json()
+            assert ready["index_status"] == "ready"
+            assert len(embedded) == 1
+            assert not await index_next_source(db)
 
 
 @pytest.mark.usefixtures("index_dependencies")

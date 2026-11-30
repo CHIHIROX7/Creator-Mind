@@ -22,6 +22,8 @@ const searchQuery = ref('')
 const searchResults = ref<SourceEvidence[] | null>(null)
 const searchError = ref('')
 const searching = ref(false)
+const downloadingSourceId = ref<string | null>(null)
+const downloadError = ref('')
 const operationInProgress = computed(() => loading.value || uploading.value || retryingSourceId.value !== null)
 const pendingIndexes = computed(() => sources.value.some((source) => source.index_status === 'pending'))
 const indexStatuses = {
@@ -80,6 +82,30 @@ async function searchMaterials() {
   }
 }
 
+async function downloadSource(id: string, filename: string) {
+  if (downloadingSourceId.value !== null) return
+  downloadingSourceId.value = id
+  downloadError.value = ''
+  try {
+    const blob = await api.downloadSource(id)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.append(link)
+    try {
+      link.click()
+    } finally {
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
+  } catch (error) {
+    downloadError.value = `「${filename}」下载失败：${error instanceof Error ? error.message : '请重试'}`
+  } finally {
+    downloadingSourceId.value = null
+  }
+}
+
 function selectFile(event: Event) {
   const input = event.target as HTMLInputElement
   selectedFile.value = input.files?.[0] ?? null
@@ -127,6 +153,7 @@ onMounted(() => loadSources())
     <div>
       <h2 class="text-2xl font-semibold text-ink-950">作品与素材库</h2>
       <p class="mt-2 text-sm text-ink-500">上传你有权使用的文章和参考资料，并保留来源。</p>
+      <p v-if="downloadError" role="alert" class="mt-2 text-sm text-rose-700">{{ downloadError }}</p>
     </div>
 
     <section class="panel space-y-4 p-5" aria-labelledby="material-search-heading">
@@ -159,6 +186,10 @@ onMounted(() => loadSources())
               <span v-if="item.section" class="break-all text-xs text-ink-500">{{ item.section }}</span>
               <a v-if="item.source_url" :href="item.source_url" target="_blank" rel="noopener noreferrer"
                 class="text-xs text-brand-700 underline underline-offset-2">原始来源</a>
+              <button type="button" class="text-xs text-brand-700 underline underline-offset-2 disabled:opacity-60"
+                :disabled="downloadingSourceId !== null" @click="downloadSource(item.source_id, item.filename)">
+                {{ downloadingSourceId === item.source_id ? '正在下载…' : '下载原文件' }}
+              </button>
             </div>
             <blockquote class="whitespace-pre-wrap break-words text-ink-700">{{ item.excerpt }}</blockquote>
           </li>
@@ -182,7 +213,7 @@ onMounted(() => loadSources())
         <p v-if="listError" role="alert" class="px-5 py-3 text-sm text-rose-700">{{ listError }}</p>
         <p v-if="indexRetryError" role="alert" class="px-5 py-3 text-sm text-rose-700">{{ indexRetryError }}</p>
         <div class="overflow-x-auto" :aria-busy="loading">
-          <table class="w-full min-w-[650px] text-left">
+          <table class="w-full min-w-[740px] text-left">
             <thead class="bg-ink-50 text-[11px] font-medium text-ink-500">
               <tr>
                 <th scope="col" class="px-5 py-3">文件名</th>
@@ -190,6 +221,7 @@ onMounted(() => loadSources())
                 <th scope="col" class="px-5 py-3">来源</th>
                 <th scope="col" class="px-5 py-3">索引状态</th>
                 <th scope="col" class="px-5 py-3">导入时间</th>
+                <th scope="col" class="px-5 py-3">操作</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-ink-100 text-sm text-ink-700">
@@ -218,9 +250,15 @@ onMounted(() => loadSources())
                   </button>
                 </td>
                 <td class="whitespace-nowrap px-5 py-3">{{ dateFormat.format(new Date(source.created_at)) }}</td>
+                <td class="whitespace-nowrap px-5 py-3">
+                  <button type="button" class="btn-secondary px-3 py-1.5 text-xs"
+                    :disabled="downloadingSourceId !== null" @click="downloadSource(source.id, source.filename)">
+                    {{ downloadingSourceId === source.id ? '正在下载…' : '下载原文件' }}
+                  </button>
+                </td>
               </tr>
               <tr v-if="!sources.length && !listError">
-                <td colspan="5" class="px-5 py-14 text-center text-ink-500">
+                <td colspan="6" class="px-5 py-14 text-center text-ink-500">
                   {{ loading ? '正在加载素材…' : '还没有素材' }}
                 </td>
               </tr>

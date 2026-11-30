@@ -27,6 +27,8 @@ MIN_SIMILARITY = 0.35
 
 def _extract_chunks(data: bytes, filename: str) -> list[TextChunk]:
     pages = parse_source(data, filename)
+    if any("\x00" in page.text for page in pages):
+        raise ValueError("提取文字包含无效字符")
     if sum(len(page.text) for page in pages) > MAX_TEXT_CHARS:
         raise ValueError("提取文字超过 50 万字符")
     chunks = split_pages(pages, max_chars=CHUNK_MAX_CHARS, overlap=CHUNK_OVERLAP)

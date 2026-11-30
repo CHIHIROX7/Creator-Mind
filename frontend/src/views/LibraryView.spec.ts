@@ -33,7 +33,7 @@ it('shows indexing failures and refreshes the state after a retry', async () => 
     await flushPromises()
     expect(retry).toHaveBeenCalledWith(failedSource.id)
     expect(wrapper.get('tbody').text()).toContain('等待索引')
-    expect(wrapper.find('tbody button').exists()).toBe(false)
+    expect(wrapper.get('tbody button').text()).toBe('下载原文件')
 
     await wrapper.get('article button').trigger('click')
     await flushPromises()
@@ -50,6 +50,7 @@ it('shows the evidence returned for a trimmed semantic search query', async () =
   const search = vi.spyOn(api, 'searchSources').mockReturnValue(
     new Promise((resolve) => { resolveSearch = resolve }),
   )
+  const download = vi.spyOn(api, 'downloadSource').mockRejectedValue(new Error('文件存储暂不可用'))
   const wrapper = mount(LibraryView)
   try {
     const panel = wrapper.get('section[aria-labelledby="material-search-heading"]')
@@ -80,6 +81,11 @@ it('shows the evidence returned for a trimmed semantic search query', async () =
     expect(panel.get('li').text()).toContain('第 3 页')
     expect(panel.get('blockquote').text()).toBe('预算较去年有所增加。')
     expect(panel.get('a').attributes('href')).toBe('https://example.org/report.pdf')
+    expect(panel.get('li button').text()).toBe('下载原文件')
+    await panel.get('li button').trigger('click')
+    await flushPromises()
+    expect(download).toHaveBeenCalledWith('source-id')
+    expect(wrapper.get('[role="alert"]').text()).toBe('「年度报告.pdf」下载失败：文件存储暂不可用')
   } finally {
     wrapper.unmount()
   }

@@ -53,6 +53,30 @@ describe('authenticated API client', () => {
     expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('csrf-in-memory')
     expect(JSON.parse(init.body)).toEqual({ query: '预算' })
   })
+
+  it('reads original materials as binary attachments with the current session', async () => {
+    const binary = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0xff])
+    const fetcher = vi.fn().mockResolvedValue(new Response(binary, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }))
+    vi.stubGlobal('fetch', fetcher)
+
+    const file = await api.downloadSource('material-id')
+    const contents = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as ArrayBuffer)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsArrayBuffer(file)
+    })
+
+    expect(new Uint8Array(contents)).toEqual(binary)
+    const [url, init] = fetcher.mock.calls[0]
+    expect(url).toBe('/api/v1/sources/material-id/file')
+    expect(init.credentials).toBe('include')
+    expect(new Headers(init.headers).get('Accept')).toBe('application/octet-stream')
+    expect(new Headers(init.headers).has('X-CSRF-Token')).toBe(false)
+  })
+
   it.each([
     [401, 'INVALID_CREDENTIALS', false], [401, 'SESSION_INVALID', true],
     [403, 'CSRF_INVALID', false], [503, 'AUTH_DEPENDENCY_UNAVAILABLE', false],

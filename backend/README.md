@@ -14,10 +14,11 @@ CreatorMind 的 FastAPI 后端。开发与启动方式见仓库根目录 `README
 | `GET /api/v1/sources` | 按导入时间倒序分页，支持 `limit` 和 `offset`。 |
 | `GET /api/v1/sources/count` | 返回素材总数 `{"total": N}`，供首页统计使用。 |
 | `GET /api/v1/sources/{asset_id}` | 查询素材元数据。上传响应里的 `id` 就是 `asset_id`。 |
+| `GET /api/v1/sources/{asset_id}/file` | 下载自己上传的原文件。通过登录会话校验归属，保留原文件名。 |
 | `POST /api/v1/sources/{asset_id}/index` | 将自己的素材重新加入索引队列，重复请求待处理素材会保留原任务。 |
 | `POST /api/v1/sources/search` | 接收 `{"query":"检索问题","limit":5}`（问题最多 400 字符），返回当前用户素材的匹配片段、来源、页码、偏移与相似度。 |
 
-支持 PDF、Markdown 和 TXT，单文件上限为 20 MiB。可在 `/docs` 或前端「作品与素材库」验证上传。
+支持 PDF、Markdown 和 TXT，单文件上限为 20 MiB。可在 `/docs` 或前端「作品与素材库」验证上传。在素材列表和检索结果里都可以下载原文件。
 
 ### 自动索引与检索
 
