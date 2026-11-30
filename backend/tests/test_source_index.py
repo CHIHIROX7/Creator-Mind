@@ -12,9 +12,19 @@ from app.core.config import settings
 from app.models.source import Source, SourceChunk
 from app.retrieval.embedding import EmbeddingClient, EmbeddingError
 from app.services import source_storage
-from app.services.source_index import index_next_source
+from app.services.source_index import _embedding_text, _extract_chunks, index_next_source
 
 ENDPOINT = "/api/v1/sources"
+
+
+def test_long_material_uses_short_embedding_inputs() -> None:
+    text = f"# {'章节' * 80}\n" + "山地社区收到暴雨预警后按指引疏散。\n" * 80
+    filename = f"{'社区预案' * 40}.md"
+    chunks = _extract_chunks(text.encode(), filename)
+
+    assert len(chunks) > 1
+    assert all(len(chunk.content) <= 320 for chunk in chunks)
+    assert all(len(_embedding_text(filename, chunk)) <= 484 for chunk in chunks)
 
 
 @pytest.fixture

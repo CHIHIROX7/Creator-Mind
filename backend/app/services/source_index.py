@@ -19,6 +19,8 @@ from app.services.source_storage import read_source_file
 logger = logging.getLogger(__name__)
 MAX_TEXT_CHARS = 500_000
 MAX_CHUNKS = 600
+CHUNK_MAX_CHARS = 320
+CHUNK_OVERLAP = 48
 MAX_ATTEMPTS = 3
 MIN_SIMILARITY = 0.35
 
@@ -27,7 +29,7 @@ def _extract_chunks(data: bytes, filename: str) -> list[TextChunk]:
     pages = parse_source(data, filename)
     if sum(len(page.text) for page in pages) > MAX_TEXT_CHARS:
         raise ValueError("提取文字超过 50 万字符")
-    chunks = split_pages(pages)
+    chunks = split_pages(pages, max_chars=CHUNK_MAX_CHARS, overlap=CHUNK_OVERLAP)
     if not chunks:
         raise ValueError("未生成可检索的文本片段")
     if len(chunks) > MAX_CHUNKS:
@@ -37,11 +39,11 @@ def _extract_chunks(data: bytes, filename: str) -> list[TextChunk]:
 
 def _embedding_text(filename: str, chunk: TextChunk) -> str:
     fields = [
-        filename,
-        chunk.section or "",
-        chunk.context_before,
+        filename[:64],
+        (chunk.section or "")[:32],
+        chunk.context_before[-32:],
         chunk.content,
-        chunk.context_after,
+        chunk.context_after[:32],
     ]
     return "\n".join(field for field in fields if field)
 

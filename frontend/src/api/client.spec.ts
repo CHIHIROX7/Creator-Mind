@@ -40,6 +40,19 @@ describe('authenticated API client', () => {
     expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('csrf-in-memory')
     expect(new Headers(init.headers).has('Content-Type')).toBe(false)
   })
+
+  it('sends private semantic search requests as JSON with CSRF', async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ evidence: [] }))
+    vi.stubGlobal('fetch', fetcher)
+
+    await expect(api.searchSources('预算')).resolves.toEqual({ evidence: [] })
+    const [url, init] = fetcher.mock.calls[0]
+    expect(url).toBe('/api/v1/sources/search')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('csrf-in-memory')
+    expect(JSON.parse(init.body)).toEqual({ query: '预算' })
+  })
   it.each([
     [401, 'INVALID_CREDENTIALS', false], [401, 'SESSION_INVALID', true],
     [403, 'CSRF_INVALID', false], [503, 'AUTH_DEPENDENCY_UNAVAILABLE', false],

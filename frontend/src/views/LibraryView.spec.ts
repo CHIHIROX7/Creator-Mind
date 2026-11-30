@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { api, type Source } from '../api/client'
+import { api, type Source, type SourceEvidence } from '../api/client'
 import LibraryView from './LibraryView.vue'
 
 afterEach(() => {
@@ -39,6 +39,70 @@ it('shows indexing failures and refreshes the state after a retry', async () => 
     await flushPromises()
     expect(list).toHaveBeenLastCalledWith(21, 0)
     expect(wrapper.get('tbody').text()).toContain('可检索')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('shows the evidence returned for a trimmed semantic search query', async () => {
+  vi.spyOn(api, 'listSources').mockResolvedValue([])
+  let resolveSearch!: (result: { evidence: SourceEvidence[] }) => void
+  const search = vi.spyOn(api, 'searchSources').mockReturnValue(
+    new Promise((resolve) => { resolveSearch = resolve }),
+  )
+  const wrapper = mount(LibraryView)
+  try {
+    const panel = wrapper.get('section[aria-labelledby="material-search-heading"]')
+    const form = panel.get('form')
+    await form.get('input').setValue('  资料预算  ')
+    await form.trigger('submit')
+    expect(search).toHaveBeenCalledWith('资料预算')
+    expect(panel.get('[role="status"]').text()).toBe('正在检索素材…')
+    expect(form.get('button').attributes('disabled')).toBeDefined()
+
+    resolveSearch({
+      evidence: [{
+        source_id: 'source-id',
+        chunk_id: 'chunk-id',
+        filename: '年度报告.pdf',
+        source_url: 'https://example.org/report.pdf',
+        excerpt: '预算较去年有所增加。',
+        page_number: 3,
+        section: '预算',
+        start_offset: 10,
+        end_offset: 20,
+        score: 0.9,
+      }],
+    })
+    await flushPromises()
+    expect(panel.get('[role="status"]').text()).toBe('找到 1 条相关片段')
+    expect(panel.get('li').text()).toContain('年度报告.pdf')
+    expect(panel.get('li').text()).toContain('第 3 页')
+    expect(panel.get('blockquote').text()).toBe('预算较去年有所增加。')
+    expect(panel.get('a').attributes('href')).toBe('https://example.org/report.pdf')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('distinguishes an empty search from a request error', async () => {
+  vi.spyOn(api, 'listSources').mockResolvedValue([])
+  vi.spyOn(api, 'searchSources')
+    .mockResolvedValueOnce({ evidence: [] })
+    .mockRejectedValueOnce(new Error('索引服务暂不可用'))
+  const wrapper = mount(LibraryView)
+  try {
+    const panel = wrapper.get('section[aria-labelledby="material-search-heading"]')
+    const form = panel.get('form')
+    await form.get('input').setValue('项目计划')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(panel.get('[role="status"]').text()).toBe('没有找到相关素材。')
+
+    await form.trigger('submit')
+    await flushPromises()
+    expect(panel.get('[role="alert"]').text()).toBe('索引服务暂不可用')
+    expect(panel.find('[role="status"]').exists()).toBe(false)
   } finally {
     wrapper.unmount()
   }

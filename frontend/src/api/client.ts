@@ -16,6 +16,19 @@ export interface Source {
   index_error: string | null
 }
 
+export interface SourceEvidence {
+  source_id: string
+  chunk_id: string
+  filename: string
+  source_url: string | null
+  excerpt: string
+  page_number: number | null
+  section: string | null
+  start_offset: number
+  end_offset: number
+  score: number
+}
+
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
 
 export class ApiError extends Error {
@@ -118,6 +131,10 @@ export const api = {
   countSources: () => request<{ total: number }>('/sources/count', {}, { private: true }),
   listSources: (limit: number, offset: number) =>
     request<Source[]>(`/sources?limit=${limit}&offset=${offset}`, {}, { private: true }),
+  searchSources: (query: string) =>
+    request<{ evidence: SourceEvidence[] }>(
+      '/sources/search', { method: 'POST', body: JSON.stringify({ query }) }, { private: true },
+    ),
   retrySourceIndex: (id: string) =>
     request<Source>(`/sources/${encodeURIComponent(id)}/index`, { method: 'POST' }, { private: true }),
   uploadSource: (file: File, sourceUrl: string) => {

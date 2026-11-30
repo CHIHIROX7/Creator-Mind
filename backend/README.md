@@ -15,7 +15,7 @@ CreatorMind 的 FastAPI 后端。开发与启动方式见仓库根目录 `README
 | `GET /api/v1/sources/count` | 返回素材总数 `{"total": N}`，供首页统计使用。 |
 | `GET /api/v1/sources/{asset_id}` | 查询素材元数据。上传响应里的 `id` 就是 `asset_id`。 |
 | `POST /api/v1/sources/{asset_id}/index` | 将自己的素材重新加入索引队列，重复请求待处理素材会保留原任务。 |
-| `POST /api/v1/sources/search` | 接收 `{"query":"检索问题","limit":5}`，返回当前用户素材的匹配片段、来源、页码、偏移与相似度。 |
+| `POST /api/v1/sources/search` | 接收 `{"query":"检索问题","limit":5}`（问题最多 400 字符），返回当前用户素材的匹配片段、来源、页码、偏移与相似度。 |
 
 支持 PDF、Markdown 和 TXT，单文件上限为 20 MiB。可在 `/docs` 或前端「作品与素材库」验证上传。
 
@@ -36,7 +36,9 @@ python -m celery -A app.workers.celery_app:celery_app beat --schedule=.data/cele
 
 后台每 5 秒尝试领取一个到期任务，通过行锁避免多个 Worker 重复处理。Worker 用素材归属读回原文件，复用 RAG #5 的文本解析与切片，并在一次数据库事务中写入 pgvector 和更新状态。临时存储或模型错误会退避重试，解析失败会显示原因，可在素材库中重新排队。索引支持 UTF-8 文本和文字型 PDF，每份素材最多处理 50 万文字和 600 个切片。更换 Embedding 模型后，可以用重排接口更新旧素材向量。
 
-可信后台代码可调用 `await read_source_file(db, asset_id, user_id=user_id)` 读取原文件，用户 ID 来自服务端认证会话或已保存的素材归属。检索只返回当前用户用当前模型索引的素材。
+在「作品与素材库」输入问题可查看原文片段、页码、章节和来源链接。检索只返回当前用户用当前模型索引的素材。切片不超过 320 字符，生成向量时会附上简短的标题和上下文，便于使用输入窗口较短的模型。
+
+可信后台代码可调用 `await read_source_file(db, asset_id, user_id=user_id)` 读取原文件，用户 ID 来自服务端认证会话或已保存的素材归属。
 
 ### MinIO 集成测试
 

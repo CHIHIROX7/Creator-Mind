@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 
-import { api, type Source } from '../api/client'
+import { api, type Source, type SourceEvidence } from '../api/client'
 
 const pageSize = 20
 const maxFileSize = 20 * 1024 * 1024
@@ -18,6 +18,10 @@ const listError = ref('')
 const indexRetryError = ref('')
 const uploadError = ref('')
 const uploadMessage = ref('')
+const searchQuery = ref('')
+const searchResults = ref<SourceEvidence[] | null>(null)
+const searchError = ref('')
+const searching = ref(false)
 const operationInProgress = computed(() => loading.value || uploading.value || retryingSourceId.value !== null)
 const pendingIndexes = computed(() => sources.value.some((source) => source.index_status === 'pending'))
 const indexStatuses = {
@@ -56,6 +60,23 @@ async function retryIndex(source: Source) {
     indexRetryError.value = error instanceof Error ? error.message : '无法重试索引'
   } finally {
     retryingSourceId.value = null
+  }
+}
+
+async function searchMaterials() {
+  const query = searchQuery.value.trim()
+  if (!query || searching.value) return
+
+  searching.value = true
+  searchError.value = ''
+  searchResults.value = null
+  try {
+    const { evidence } = await api.searchSources(query)
+    searchResults.value = evidence
+  } catch (error) {
+    searchError.value = error instanceof Error ? error.message : '无法检索素材'
+  } finally {
+    searching.value = false
   }
 }
 
@@ -107,6 +128,43 @@ onMounted(() => loadSources())
       <h2 class="text-2xl font-semibold text-ink-950">作品与素材库</h2>
       <p class="mt-2 text-sm text-ink-500">上传你有权使用的文章和参考资料，并保留来源。</p>
     </div>
+
+    <section class="panel space-y-4 p-5" aria-labelledby="material-search-heading">
+      <h3 id="material-search-heading" class="panel-heading">检索素材</h3>
+      <form role="search" class="flex flex-col gap-2 sm:flex-row" @submit.prevent="searchMaterials">
+        <label for="material-search" class="sr-only">检索内容</label>
+        <input
+          id="material-search"
+          v-model="searchQuery"
+          type="search"
+          maxlength="400"
+          placeholder="输入问题或要找的内容"
+          class="min-w-0 flex-1 rounded-xl border border-ink-200 px-3 py-2 text-sm text-ink-800"
+        />
+        <button type="submit" class="btn-primary" :disabled="!searchQuery.trim() || searching">
+          检索
+        </button>
+      </form>
+      <p v-if="searching" role="status" class="text-sm text-ink-500">正在检索素材…</p>
+      <p v-else-if="searchError" role="alert" class="text-sm text-rose-700">{{ searchError }}</p>
+      <template v-else-if="searchResults">
+        <p role="status" class="text-sm text-ink-500">
+          {{ searchResults.length ? `找到 ${searchResults.length} 条相关片段` : '没有找到相关素材。' }}
+        </p>
+        <ul v-if="searchResults.length" class="divide-y divide-ink-100 rounded-xl border border-ink-100">
+          <li v-for="item in searchResults" :key="item.chunk_id" class="space-y-2 p-4 text-sm">
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <p class="min-w-0 break-all font-medium text-ink-900">{{ item.filename }}</p>
+              <span v-if="item.page_number !== null" class="text-xs text-ink-500">第 {{ item.page_number }} 页</span>
+              <span v-if="item.section" class="break-all text-xs text-ink-500">{{ item.section }}</span>
+              <a v-if="item.source_url" :href="item.source_url" target="_blank" rel="noopener noreferrer"
+                class="text-xs text-brand-700 underline underline-offset-2">原始来源</a>
+            </div>
+            <blockquote class="whitespace-pre-wrap break-words text-ink-700">{{ item.excerpt }}</blockquote>
+          </li>
+        </ul>
+      </template>
+    </section>
 
     <section class="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_360px]">
       <article class="panel min-w-0 overflow-hidden">
