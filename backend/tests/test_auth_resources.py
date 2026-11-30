@@ -92,18 +92,58 @@ def client_for(token: str) -> httpx.AsyncClient:
     )
 
 
-async def test_materials_are_private_to_the_uploading_user(resource_database, monkeypatch) -> None:
+@pytest.fixture(params=["memory", "s3"])
+def material_storage(request, monkeypatch):
+    if request.param == "memory":
+        objects = {}
+
+        def put_object(source, file):
+            objects[source.object_key] = file.read()
+
+        monkeypatch.setattr(sources, "put_source_object", put_object)
+        monkeypatch.setattr(source_storage, "_read_object", objects.__getitem__)
+        yield
+        return
+
+    endpoint = os.environ.get("CREATORMIND_TEST_S3_ENDPOINT_URL")
+    if not endpoint:
+        pytest.skip("Set CREATORMIND_TEST_S3_ENDPOINT_URL to run the MinIO integration test")
+    access_key = os.environ.get("CREATORMIND_TEST_S3_ACCESS_KEY")
+    secret_key = os.environ.get("CREATORMIND_TEST_S3_SECRET_KEY")
+    if not access_key or not secret_key:
+        pytest.fail("The MinIO integration test requires explicit test access and secret keys")
+
+    bucket = "creatormind-test-" + uuid4().hex
+    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "s3_endpoint_url", endpoint)
+    monkeypatch.setattr(settings, "s3_access_key", access_key)
+    monkeypatch.setattr(settings, "s3_secret_key", secret_key)
+    monkeypatch.setattr(settings, "s3_bucket", bucket)
+
+    source_storage._s3.cache_clear()
+    client = source_storage._s3()
+    try:
+        yield
+    finally:
+        try:
+            objects = client.list_objects_v2(Bucket=bucket).get("Contents", [])
+        except client.exceptions.NoSuchBucket:
+            pass
+        else:
+            for item in objects:
+                client.delete_object(Bucket=bucket, Key=item["Key"])
+            client.delete_bucket(Bucket=bucket)
+        finally:
+            client.close()
+            source_storage._s3.cache_clear()
+
+
+@pytest.mark.usefixtures("material_storage")
+async def test_materials_are_private_to_the_uploading_user(resource_database) -> None:
     sessions = resource_database
     alice, alice_token = await seed_user(sessions, "alice")
     bob, bob_token = await seed_user(sessions, "bob")
-    objects = {}
     payload = b"Private material"
-
-    def put_object(source, file):
-        objects[source.object_key] = file.read()
-
-    monkeypatch.setattr(sources, "put_source_object", put_object)
-    monkeypatch.setattr(source_storage, "_read_object", objects.__getitem__)
     async with client_for(alice_token) as a, client_for(bob_token) as b:
         path = "/api/v1/sources"
         files = {"file": ("notes.txt", payload, "text/plain")}
