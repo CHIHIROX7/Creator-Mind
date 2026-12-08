@@ -12,6 +12,21 @@ export interface Source {
   size_bytes: number
   source_url: string | null
   created_at: string
+  index_status: 'pending' | 'ready' | 'failed'
+  index_error: string | null
+}
+
+export interface SourceEvidence {
+  source_id: string
+  chunk_id: string
+  filename: string
+  source_url: string | null
+  excerpt: string
+  page_number: number | null
+  section: string | null
+  start_offset: number
+  end_offset: number
+  score: number
 }
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
@@ -51,13 +66,14 @@ export function abortAuthRequests() {
   pending.clear()
 }
 
-export interface RequestOptions {
+export interface RequestOptions<T> {
   private?: boolean
   csrf?: boolean
   scoped?: boolean
+  readBody?: (response: Response) => Promise<T>
 }
 
-export async function request<T>(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, options: RequestOptions<T> = {}): Promise<T> {
   const isPrivate = options.private ?? false
   const scoped = options.scoped ?? isPrivate
   const provider = authProvider
@@ -75,7 +91,7 @@ export async function request<T>(path: string, init: RequestInit = {}, options: 
   try {
     if (isPrivate && provider?.allowed && !provider.allowed()) throw new StaleRequestError()
     const headers = new Headers(init.headers)
-    headers.set('Accept', 'application/json')
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json')
     if (typeof init.body === 'string' && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json')
     }
@@ -99,7 +115,7 @@ export async function request<T>(path: string, init: RequestInit = {}, options: 
       throw error
     }
     if (response.status === 204) return undefined as T
-    const body = await response.json() as T
+    const body = await (options.readBody ? options.readBody(response) : response.json()) as T
     assertCurrent()
     return body
   } catch (error) {
@@ -116,6 +132,17 @@ export const api = {
   countSources: () => request<{ total: number }>('/sources/count', {}, { private: true }),
   listSources: (limit: number, offset: number) =>
     request<Source[]>(`/sources?limit=${limit}&offset=${offset}`, {}, { private: true }),
+  downloadSource: (id: string) => request<Blob>(
+    `/sources/${encodeURIComponent(id)}/file`,
+    { headers: { Accept: 'application/octet-stream' } },
+    { private: true, readBody: (response) => response.blob() },
+  ),
+  searchSources: (query: string) =>
+    request<{ evidence: SourceEvidence[] }>(
+      '/sources/search', { method: 'POST', body: JSON.stringify({ query }) }, { private: true },
+    ),
+  retrySourceIndex: (id: string) =>
+    request<Source>(`/sources/${encodeURIComponent(id)}/index`, { method: 'POST' }, { private: true }),
   uploadSource: (file: File, sourceUrl: string) => {
     const body = new FormData()
     body.set('file', file)

@@ -35,7 +35,7 @@ async def resource_database():
         url,
         poolclass=NullPool,
         hide_parameters=True,
-        connect_args={"server_settings": {"search_path": schema}},
+        connect_args={"server_settings": {"search_path": f"{schema},public"}},
     )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     created = False
@@ -43,7 +43,7 @@ async def resource_database():
         async with engine.begin() as conn:
             await conn.execute(CreateSchema(schema))
             created = True
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(Base.metadata.create_all, checkfirst=False)
 
         async def isolated_db() -> AsyncIterator:
             async with sessions() as db:
@@ -146,7 +146,7 @@ async def test_materials_are_private_to_the_uploading_user(resource_database) ->
     payload = b"Private material"
     async with client_for(alice_token) as a, client_for(bob_token) as b:
         path = "/api/v1/sources"
-        files = {"file": ("notes.txt", payload, "text/plain")}
+        files = {"file": ("参考.txt", payload, "text/plain")}
         rejected = await a.post(path, files=files, headers={"X-CSRF-Token": "invalid"})
         assert rejected.json()["code"] == "CSRF_INVALID"
 
@@ -159,6 +159,17 @@ async def test_materials_are_private_to_the_uploading_user(resource_database) ->
         assert (await b.get(path)).json() == []
         assert (await b.get(f"{path}/count")).json() == {"total": 0}
         assert (await b.get(f"{path}/{asset['id']}")).status_code == 404
+        download_url = f"{path}/{asset['id']}/file"
+        download = await a.get(download_url)
+        assert download.status_code == 200
+        assert download.content == payload
+        assert download.headers["content-type"] == "application/octet-stream"
+        assert (
+            download.headers["content-disposition"]
+            == "attachment; filename*=UTF-8''%E5%8F%82%E8%80%83.txt"
+        )
+        assert download.headers["cache-control"] == "no-store"
+        assert (await b.get(download_url)).status_code == 404
 
         async with sessions() as db:
             asset_id = UUID(asset["id"])
