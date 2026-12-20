@@ -137,5 +137,6 @@ def test_anonymous_requests_cannot_read_materials(library):
     app.dependency_overrides.pop(current_identity)
     assert client.get(ENDPOINT).status_code == 401
     assert client.get(f"{ENDPOINT}/count").status_code == 401
+    assert client.get(f"{ENDPOINT}/{uuid4()}/file").status_code == 401
     db.scalar.assert_not_awaited()
     db.scalars.assert_not_awaited()

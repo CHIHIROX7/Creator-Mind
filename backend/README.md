@@ -14,13 +14,32 @@ CreatorMind 的 FastAPI 后端。开发与启动方式见仓库根目录 `README
 | `GET /api/v1/sources` | 按导入时间倒序分页，支持 `limit` 和 `offset`。 |
 | `GET /api/v1/sources/count` | 返回素材总数 `{"total": N}`，供首页统计使用。 |
 | `GET /api/v1/sources/{asset_id}` | 查询素材元数据。上传响应里的 `id` 就是 `asset_id`。 |
+| `GET /api/v1/sources/{asset_id}/file` | 下载自己上传的原文件。通过登录会话校验归属，保留原文件名。 |
+| `POST /api/v1/sources/{asset_id}/index` | 将自己的素材重新加入索引队列，重复请求待处理素材会保留原任务。 |
+| `POST /api/v1/sources/search` | 接收 `{"query":"检索问题","limit":5}`（问题最多 400 字符），返回当前用户素材的匹配片段、来源、页码、偏移与相似度。 |
 
-支持 PDF、Markdown 和 TXT，单文件上限为 20 MiB。可在 `/docs` 或前端「作品与素材库」验证上传。
+支持 PDF、Markdown 和 TXT，单文件上限为 20 MiB。可在 `/docs` 或前端「作品与素材库」验证上传。在素材列表和检索结果里都可以下载原文件。
 
-RAG 后台可调用 `await read_source_file(db, asset_id, user_id=user_id)`，函数位于 `app.services.source_storage`，返回 `(素材记录, 原文件字节)`。素材不存在或不归该用户时返回 `None`。
+### 自动索引与检索
 
-- 素材上传返回 201 后，素材记录和原文件已经保存。RAG 任务可用该响应的 `id` 作为 `asset_id`，用户 ID 由发起任务的服务端从认证会话获取。
-- 任务参数应同时携带素材 ID 和用户 ID。若通过 JSON 传入字符串，后台先转为 UUID，再将文件字节、`filename`、`content_type` 和可选的 `source_url` 交给解析器。解析与索引状态由 RAG 任务管理。
+上传成功时，数据库同时保存素材和待索引状态。安装新增的后端依赖并运行 `alembic upgrade head` 后，在 `backend/.env` 中设置 `CREATORMIND_EMBEDDING_MODEL` 和 `CREATORMIND_EMBEDDING_BASE_URL`，并按提供方要求设置 `CREATORMIND_EMBEDDING_API_KEY`。索引片段和搜索文本会发送到该地址的 `/embeddings` 接口，模型必须输出 768 维向量。模型留空时保留待处理记录，启用后再处理。如果使用 Docker 全容器模式，Embedding 地址要能从 Worker 容器访问。
+
+使用 `docker compose --profile full up --build` 会启动 Worker 和 Beat。Windows 本地运行后端时，可以在两个后端终端分别运行以下命令。两者应使用同一份后端环境配置。
+
+```powershell
+python -m celery -A app.workers.celery_app:celery_app worker --pool=solo --loglevel=info
+```
+
+```powershell
+New-Item -ItemType Directory -Force .data | Out-Null
+python -m celery -A app.workers.celery_app:celery_app beat --schedule=.data/celerybeat-schedule --loglevel=info
+```
+
+后台每 5 秒尝试领取一个到期任务，通过行锁避免多个 Worker 重复处理。Worker 用素材归属读回原文件，复用 RAG #5 的文本解析与切片，并在一次数据库事务中写入 pgvector 和更新状态。临时存储或模型错误会退避重试，解析失败会显示原因，可在素材库中重新排队。索引支持 UTF-8 文本和文字型 PDF，每份素材最多处理 50 万文字和 600 个切片。更换 Embedding 模型后，可以用重排接口更新旧素材向量。
+
+在「作品与素材库」输入问题可查看原文片段、页码、章节和来源链接。检索只返回当前用户用当前模型索引的素材。切片不超过 320 字符，生成向量时会附上简短的标题和上下文，便于使用输入窗口较短的模型。
+
+可信后台代码可调用 `await read_source_file(db, asset_id, user_id=user_id)` 读取原文件，用户 ID 来自服务端认证会话或已保存的素材归属。
 
 ### MinIO 集成测试
 

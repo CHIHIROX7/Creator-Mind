@@ -1,8 +1,8 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:11434/v1"
     llm_model: str = "qwen3"
     llm_api_key: str = ""
+
+    embedding_base_url: str = "http://localhost:11434/v1"
+    embedding_model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""
+    embedding_api_key: SecretStr = SecretStr("")
 
     @property
     def cors_origin_list(self) -> list[str]:

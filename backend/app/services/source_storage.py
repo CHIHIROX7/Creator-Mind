@@ -82,7 +82,7 @@ async def get_owned_source(db: AsyncSession, asset_id: UUID, *, user_id: UUID) -
 async def read_source_file(
     db: AsyncSession, asset_id: UUID, *, user_id: UUID
 ) -> tuple[Source, bytes] | None:
-    """Read an original scoped to the user who scheduled the backend job."""
+    """Read an original only when it belongs to the given user."""
     source = await get_owned_source(db, asset_id, user_id=user_id)
     if source is None:
         return None
