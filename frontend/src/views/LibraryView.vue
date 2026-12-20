@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watchEffect } from 'vue'
 
 import { api, type Source, type SourceEvidence } from '../api/client'
 
 const pageSize = 20
+const indexRefreshMs = 5000
 const maxFileSize = 20 * 1024 * 1024
 const sources = ref<Source[]>([])
 const selectedFile = ref<File | null>(null)
@@ -15,6 +16,7 @@ const loading = ref(false)
 const uploading = ref(false)
 const retryingSourceId = ref<string | null>(null)
 const listError = ref('')
+const refreshFailed = ref(false)
 const indexRetryError = ref('')
 const uploadError = ref('')
 const uploadMessage = ref('')
@@ -34,22 +36,56 @@ const indexStatuses = {
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const sizeFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
 
+function showSources(rows: Source[]) {
+  sources.value = rows.slice(0, pageSize)
+  hasNextPage.value = rows.length > pageSize
+  listError.value = ''
+  refreshFailed.value = false
+}
+
 async function loadSources(nextPage = page.value) {
   if (loading.value || retryingSourceId.value !== null) return
   loading.value = true
+  refreshFailed.value = false
   listError.value = ''
   indexRetryError.value = ''
   try {
     const rows = await api.listSources(pageSize + 1, nextPage * pageSize)
-    sources.value = rows.slice(0, pageSize)
+    showSources(rows)
     page.value = nextPage
-    hasNextPage.value = rows.length > pageSize
   } catch (error) {
     listError.value = error instanceof Error ? error.message : '无法加载素材'
   } finally {
     loading.value = false
   }
 }
+
+watchEffect((onCleanup) => {
+  if (!pendingIndexes.value || operationInProgress.value) return
+
+  const offset = page.value * pageSize
+  let cancelled = false
+  let refreshing = false
+  const timer = window.setInterval(async () => {
+    if (document.hidden || refreshing) return
+    refreshing = true
+    try {
+      const rows = await api.listSources(pageSize + 1, offset)
+      if (cancelled) return
+      showSources(rows)
+    } catch {
+      if (!cancelled) refreshFailed.value = true
+    } finally {
+      refreshing = false
+    }
+  }, indexRefreshMs)
+
+  // A manual action or page change takes precedence over an older background response.
+  onCleanup(() => {
+    cancelled = true
+    window.clearInterval(timer)
+  })
+})
 
 async function retryIndex(source: Source) {
   if (operationInProgress.value || source.index_status !== 'failed') return
@@ -202,8 +238,8 @@ onMounted(() => loadSources())
         <div class="flex items-center justify-between gap-3 border-b border-ink-100 p-5">
           <div>
             <h3 class="panel-heading">全部素材</h3>
-            <p v-if="pendingIndexes" class="mt-1 text-xs text-ink-500">
-              索引在后台处理。点击「刷新」查看结果。
+            <p v-if="pendingIndexes" role="status" class="mt-1 text-xs text-ink-500">
+              {{ refreshFailed ? '索引状态更新失败，稍后自动重试。' : '有素材正在等待索引，状态会自动更新。' }}
             </p>
           </div>
           <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="operationInProgress" @click="loadSources()">

@@ -5,10 +5,12 @@ import { api, type Source, type SourceEvidence } from '../api/client'
 import LibraryView from './LibraryView.vue'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
 it('shows indexing failures and refreshes the state after a retry', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   const failedSource: Source = {
     id: 'material-id',
     filename: '素材.txt',
@@ -22,6 +24,7 @@ it('shows indexing failures and refreshes the state after a retry', async () => 
   const queuedSource: Source = { ...failedSource, index_status: 'pending', index_error: null }
   const list = vi.spyOn(api, 'listSources')
     .mockResolvedValueOnce([failedSource])
+    .mockRejectedValueOnce(new Error('连接中断'))
     .mockResolvedValueOnce([{ ...queuedSource, index_status: 'ready' }])
   const retry = vi.spyOn(api, 'retrySourceIndex').mockResolvedValue(queuedSource)
   const wrapper = mount(LibraryView)
@@ -35,9 +38,39 @@ it('shows indexing failures and refreshes the state after a retry', async () => 
     expect(wrapper.get('tbody').text()).toContain('等待索引')
     expect(wrapper.get('tbody button').text()).toBe('下载原文件')
 
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(wrapper.get('article').text()).toContain('稍后自动重试')
+    expect(wrapper.get('tbody').text()).toContain('等待索引')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(list).toHaveBeenLastCalledWith(21, 0)
+    expect(wrapper.get('tbody').text()).toContain('可检索')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(list).toHaveBeenCalledTimes(3)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('ignores a late background response after a manual refresh', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const pending: Source = {
+    id: 'new', filename: '导入.txt', content_type: 'text/plain', size_bytes: 10,
+    source_url: null, created_at: '2026-12-01T00:00:00Z', index_status: 'pending', index_error: null,
+  }
+  let finishRefresh!: (rows: Source[]) => void
+  const list = vi.spyOn(api, 'listSources')
+    .mockResolvedValueOnce([pending])
+    .mockReturnValueOnce(new Promise((resolve) => { finishRefresh = resolve }))
+    .mockResolvedValueOnce([{ ...pending, index_status: 'ready' }])
+  const wrapper = mount(LibraryView)
+  try {
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(list).toHaveBeenCalledTimes(2)
     await wrapper.get('article button').trigger('click')
     await flushPromises()
-    expect(list).toHaveBeenLastCalledWith(21, 0)
+    finishRefresh([pending])
+    await flushPromises()
     expect(wrapper.get('tbody').text()).toContain('可检索')
   } finally {
     wrapper.unmount()
