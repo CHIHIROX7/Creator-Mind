@@ -10,8 +10,8 @@ from app.models.source import Source, SourceChunk
 from app.retrieval.embedding import EmbeddingClient
 from app.retrieval.image import VisionClient, image_index_text
 from app.retrieval.parser import TextChunk, TextPage, parse_source, split_pages
-from app.retrieval.storage import get_source_storage
 from app.schemas.source import CitationResponse, EvidenceItem, SearchRequest, SearchResponse
+from app.services.source_storage import delete_source_object, read_source_object
 
 
 async def index_source(source_id: UUID, db: AsyncSession) -> None:
@@ -23,12 +23,13 @@ async def index_source(source_id: UUID, db: AsyncSession) -> None:
     await db.commit()
 
     try:
-        if source.object_key is None:
+        if not source.object_key:
             raise ValueError("原始文件不存在")
-        data = await asyncio.to_thread(get_source_storage().get, source.object_key)
+        data = await asyncio.to_thread(read_source_object, source.object_key)
         if len(data) > settings.source_max_bytes:
             raise ValueError("文件超过大小限制")
-        if hashlib.sha256(data).hexdigest() != source.sha256:
+        digest = hashlib.sha256(data).hexdigest()
+        if source.sha256 is not None and digest != source.sha256:
             raise ValueError("原始文件校验失败")
         image_source = source.content_type.startswith("image/")
         if image_source:
@@ -55,6 +56,7 @@ async def index_source(source_id: UUID, db: AsyncSession) -> None:
         if source is None or source.status != "processing":
             await db.rollback()
             return
+        source.sha256 = digest
         await db.execute(delete(SourceChunk).where(SourceChunk.source_id == source_id))
         for ordinal, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True)):
             db.add(
@@ -108,7 +110,7 @@ def embedding_text(title: str, chunk: TextChunk) -> str:
 
 async def search_sources(
     db: AsyncSession,
-    user_id: str,
+    user_id: UUID,
     request: SearchRequest,
     embedding_client: EmbeddingClient | None = None,
 ) -> SearchResponse:
@@ -209,7 +211,7 @@ def _mostly_overlaps(item: EvidenceItem, chunk: SourceChunk) -> bool:
 
 
 async def resolve_citation(
-    db: AsyncSession, user_id: str, source_id: UUID, chunk_id: UUID
+    db: AsyncSession, user_id: UUID, source_id: UUID, chunk_id: UUID
 ) -> CitationResponse | None:
     source = await db.scalar(
         select(Source).where(Source.id == source_id, Source.user_id == user_id)
@@ -257,7 +259,7 @@ async def resolve_citation(
     )
 
 
-async def delete_source(db: AsyncSession, user_id: str, source_id: UUID) -> bool:
+async def delete_source(db: AsyncSession, user_id: UUID, source_id: UUID) -> bool:
     source = await db.scalar(
         select(Source).where(Source.id == source_id, Source.user_id == user_id).with_for_update()
     )
@@ -268,9 +270,8 @@ async def delete_source(db: AsyncSession, user_id: str, source_id: UUID) -> bool
     source.status = "deleting"
     await db.commit()
     if source.object_key:
-        await asyncio.to_thread(get_source_storage().delete, source.object_key)
+        await asyncio.to_thread(delete_source_object, source.object_key)
     await db.execute(delete(SourceChunk).where(SourceChunk.source_id == source_id))
-    source.object_key = None
     source.status = "deleted"
     source.error = None
     await db.commit()

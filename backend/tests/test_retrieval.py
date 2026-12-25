@@ -1,8 +1,9 @@
 import hashlib
+from datetime import UTC, datetime
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException, UploadFile
@@ -10,18 +11,22 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy.dialects import postgresql
 
+from app.api.deps import current_identity
 from app.api.routes import sources
-from app.core.auth import get_current_user_id
 from app.db.session import get_db
 from app.main import app
+from app.models import AuthSession, User
 from app.models.source import Source
 from app.retrieval import embedding as embedding_module
 from app.retrieval import image as image_module
 from app.retrieval import service
-from app.retrieval import storage as storage_module
 from app.retrieval.parser import TextPage, content_type_for, parse_source, split_pages
 from app.retrieval.service import search_sources
 from app.schemas.source import EvidenceItem, SearchRequest, SearchResponse
+from app.services import source_storage
+from app.services.auth import Identity
+
+USER_ID = uuid4()
 
 
 def test_parser_preserves_exact_locations() -> None:
@@ -130,46 +135,49 @@ async def test_image_upload_validates_before_storage(monkeypatch: pytest.MonkeyP
     stored = []
     queued = []
 
-    class FakeStore:
-        def put(self, key: str, data: bytes, content_type: str) -> None:
-            stored.append((key, data, content_type))
+    def put(source: Source, file: object) -> None:
+        stored.append((source.object_key, file.read(), source.content_type))
 
     class FakeDb:
-        source = None
+        records: list[Source] = []
 
         def add(self, source: Source) -> None:
-            self.source = source
+            now = datetime.now(UTC)
+            source.created_at = now
+            source.updated_at = now
+            self.records.append(source)
+
+        async def flush(self) -> None:
+            pass
 
         async def commit(self) -> None:
             pass
 
-        async def refresh(self, source: Source) -> None:
-            pass
-
-    monkeypatch.setattr(sources, "get_source_storage", lambda: FakeStore())
+    monkeypatch.setattr(sources, "put_source_object", put)
+    monkeypatch.setattr(sources, "discard_source_object", lambda key: None)
     monkeypatch.setattr(sources, "enqueue_index", lambda source: queued.append(source.id))
     db = FakeDb()
+    identity = Identity(User(id=USER_ID), AuthSession())
     data = png_bytes()
     result = await sources.upload_source(
-        db, "user-a", UploadFile(file=BytesIO(data), filename="flow.png"), "fact"
+        db, identity, UploadFile(file=BytesIO(data), filename="flow.png"), "fact"
     )
     assert result.content_type == "image/png"
     assert stored[0][1] == data
     assert queued == [result.id]
     with pytest.raises(HTTPException) as error:
         await sources.upload_source(
-            db, "user-a", UploadFile(file=BytesIO(b"broken"), filename="fake.png"), "fact"
+            db, identity, UploadFile(file=BytesIO(b"broken"), filename="fake.png"), "fact"
         )
     assert error.value.status_code == 422
     assert len(stored) == 1
     monkeypatch.setattr(sources.settings, "vision_model", "")
     with pytest.raises(HTTPException) as unavailable:
         await sources.upload_source(
-            db, "user-a", UploadFile(file=BytesIO(data), filename="flow.png"), "fact"
+            db, identity, UploadFile(file=BytesIO(data), filename="flow.png"), "fact"
         )
     assert unavailable.value.status_code == 503
     assert len(stored) == 1
-
 
 def test_rag_api_requires_server_authenticated_identity() -> None:
     with TestClient(app) as client:
@@ -181,26 +189,26 @@ def test_search_api_uses_authenticated_identity(monkeypatch: pytest.MonkeyPatch)
     async def fake_db() -> object:
         yield object()
 
-    async def fake_search(db: object, user_id: str, request: SearchRequest) -> SearchResponse:
-        assert user_id == "user-a"
+    async def fake_search(db: object, user_id: UUID, request: SearchRequest) -> SearchResponse:
+        assert user_id == USER_ID
         assert request.query == "可信创作"
         return SearchResponse(evidence=[], gap="没有资料")
 
     monkeypatch.setattr(sources, "search_sources", fake_search)
     app.dependency_overrides[get_db] = fake_db
-    app.dependency_overrides[get_current_user_id] = lambda: "user-a"
+    app.dependency_overrides[current_identity] = lambda: Identity(User(id=USER_ID), AuthSession())
     try:
         with TestClient(app) as client:
             response = client.post("/api/v1/sources/search", json={"query": "可信创作"})
             forged = client.post(
-                "/api/v1/sources/search", json={"query": "可信创作", "user_id": "user-b"}
+                "/api/v1/sources/search", json={"query": "可信创作", "user_id": str(uuid4())}
             )
         assert response.status_code == 200
         assert response.json()["gap"] == "没有资料"
         assert forged.status_code == 422
     finally:
-        app.dependency_overrides.clear()
-
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(current_identity, None)
 
 @pytest.mark.asyncio
 async def test_search_reports_gap_before_calling_embedding_when_no_sources() -> None:
@@ -213,7 +221,7 @@ async def test_search_reports_gap_before_calling_embedding_when_no_sources() -> 
             raise AssertionError("No embedding request expected")
 
     result = await search_sources(
-        EmptyDb(), "user-a", SearchRequest(query="可信创作"), EmbeddingMustNotRun()
+        EmptyDb(), USER_ID, SearchRequest(query="可信创作"), EmbeddingMustNotRun()
     )
     assert result.evidence == []
     assert result.gap is not None
@@ -258,7 +266,7 @@ async def test_search_filters_user_and_returns_resolvable_evidence() -> None:
             return [[0.1] * 768]
 
     db = FakeDb()
-    result = await search_sources(db, "user-a", SearchRequest(query="可信创作"), FakeEmbedding())
+    result = await search_sources(db, USER_ID, SearchRequest(query="可信创作"), FakeEmbedding())
     sql = str(db.query.compile(dialect=postgresql.dialect()))
     assert "sources.user_id" in sql and "source_chunks.user_id" in sql
     assert "sources.status" in sql and "sources.kind" in sql
@@ -291,7 +299,7 @@ async def test_search_uses_task_context_for_embedding() -> None:
 
     await search_sources(
         FakeDb(),
-        "user-a",
+        USER_ID,
         SearchRequest(query="它有什么作用", context="主题是 RAG 证据链"),
         FakeEmbedding(),
     )
@@ -347,7 +355,7 @@ async def test_keyword_search_escapes_wildcards_without_embedding() -> None:
 
     db = FakeDb()
     result = await search_sources(
-        db, "user-a", SearchRequest(query="A_100%", mode="keyword"), EmbeddingMustNotRun()
+        db, USER_ID, SearchRequest(query="A_100%", mode="keyword"), EmbeddingMustNotRun()
     )
     sql = db.query.compile(dialect=postgresql.dialect())
     assert "\\_" in str(sql.params) and "\\%" in str(sql.params)
@@ -361,7 +369,7 @@ async def test_indexing_creates_located_chunks(monkeypatch: pytest.MonkeyPatch) 
     source_id = uuid4()
     source = Source(
         id=source_id,
-        user_id="user-a",
+        user_id=USER_ID,
         title="资料",
         filename="source.md",
         content_type="text/markdown",
@@ -380,23 +388,19 @@ async def test_indexing_creates_located_chunks(monkeypatch: pytest.MonkeyPatch) 
         add=Mock(),
     )
 
-    class FakeStorage:
-        def get(self, key: str) -> bytes:
-            assert key == source.object_key
-            return data
 
     class FakeEmbedding:
         async def embed(self, texts: list[str]) -> list[list[float]]:
             assert texts == ["资料标题：资料\n正文：# 标题\n资料内容。"]
             return [[0.1] * 768]
 
-    monkeypatch.setattr(service, "get_source_storage", lambda: FakeStorage())
+    monkeypatch.setattr(service, "read_source_object", lambda key: data)
     monkeypatch.setattr(service, "EmbeddingClient", FakeEmbedding)
     await service.index_source(source_id, db)
     assert source.status == "ready"
     assert db.commit.await_count == 2
     indexed = db.add.call_args.args[0]
-    assert indexed.user_id == "user-a"
+    assert indexed.user_id == USER_ID
     assert indexed.content == "# 标题\n资料内容。"
     assert indexed.start_offset == 0
     assert indexed.source_version == 1
@@ -410,7 +414,7 @@ async def test_image_indexing_records_machine_derived_origin(
     source_id = uuid4()
     source = Source(
         id=source_id,
-        user_id="user-a",
+        user_id=USER_ID,
         title="流程图",
         filename="flow.png",
         content_type="image/png",
@@ -429,9 +433,6 @@ async def test_image_indexing_records_machine_derived_origin(
         add=Mock(),
     )
 
-    class FakeStorage:
-        def get(self, key: str) -> bytes:
-            return data
 
     class FakeVision:
         async def analyze(self, raw: bytes, content_type: str) -> image_module.ImageAnalysis:
@@ -443,7 +444,7 @@ async def test_image_indexing_records_machine_derived_origin(
             assert "RAG -> 草稿" in texts[0]
             return [[0.1] * 768]
 
-    monkeypatch.setattr(service, "get_source_storage", lambda: FakeStorage())
+    monkeypatch.setattr(service, "read_source_object", lambda key: data)
     monkeypatch.setattr(service, "VisionClient", FakeVision)
     monkeypatch.setattr(service, "EmbeddingClient", FakeEmbedding)
     monkeypatch.setattr(service.settings, "vision_model", "vision-test")
@@ -463,7 +464,7 @@ async def test_indexing_does_not_revive_a_deleting_source(
     source_id = uuid4()
     source = Source(
         id=source_id,
-        user_id="user-a",
+        user_id=USER_ID,
         title="资料",
         filename="source.txt",
         content_type="text/plain",
@@ -482,16 +483,13 @@ async def test_indexing_does_not_revive_a_deleting_source(
         add=Mock(),
     )
 
-    class FakeStorage:
-        def get(self, key: str) -> bytes:
-            return data
 
     class FakeEmbedding:
         async def embed(self, texts: list[str]) -> list[list[float]]:
             source.status = "deleting"
             return [[0.1] * 768]
 
-    monkeypatch.setattr(service, "get_source_storage", lambda: FakeStorage())
+    monkeypatch.setattr(service, "read_source_object", lambda key: data)
     monkeypatch.setattr(service, "EmbeddingClient", FakeEmbedding)
     await service.index_source(source_id, db)
     assert source.status == "deleting"
@@ -499,52 +497,36 @@ async def test_indexing_does_not_revive_a_deleting_source(
     db.rollback.assert_awaited_once()
 
 
-def test_minio_storage_round_trip_contract(monkeypatch: pytest.MonkeyPatch) -> None:
-    objects: dict[str, bytes] = {}
+@pytest.mark.asyncio
+async def test_delete_source_cleans_object_and_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = Source(
+        id=uuid4(),
+        user_id=USER_ID,
+        title="资料",
+        filename="source.txt",
+        content_type="text/plain",
+        kind="fact",
+        status="ready",
+        version=1,
+        object_key="sources/to-delete",
+        sha256=None,
+        size_bytes=6,
+    )
+    db = SimpleNamespace(
+        scalar=AsyncMock(return_value=source), execute=AsyncMock(), commit=AsyncMock()
+    )
+    deleted: list[str] = []
+    monkeypatch.setattr(service, "delete_source_object", deleted.append)
 
-    class FakeResponse:
-        def __init__(self, data: bytes) -> None:
-            self.data = data
+    assert await service.delete_source(db, USER_ID, source.id) is True
+    assert source.status == "deleted"
+    assert deleted == ["sources/to-delete"]
+    db.execute.assert_awaited_once()
+    assert db.commit.await_count == 2
 
-        def read(self, size: int) -> bytes:
-            return self.data[:size]
-
-        def close(self) -> None:
-            pass
-
-        def release_conn(self) -> None:
-            pass
-
-    class FakeMinio:
-        bucket_created = False
-
-        def __init__(self, endpoint: str, **kwargs: object) -> None:
-            assert endpoint == "localhost:19000"
-
-        def bucket_exists(self, bucket: str) -> bool:
-            return self.bucket_created
-
-        def make_bucket(self, bucket: str) -> None:
-            self.bucket_created = True
-
-        def put_object(
-            self, bucket: str, key: str, stream: object, length: int, **kwargs: object
-        ) -> None:
-            objects[key] = stream.read(length)
-
-        def get_object(self, bucket: str, key: str) -> FakeResponse:
-            return FakeResponse(objects[key])
-
-        def remove_object(self, bucket: str, key: str) -> None:
-            del objects[key]
-
-    monkeypatch.setattr(storage_module, "Minio", FakeMinio)
-    store = storage_module.SourceStorage()
-    store.put("sources/123", b"hello", "text/plain")
-    assert store.get("sources/123") == b"hello"
-    store.delete("sources/123")
-    assert objects == {}
-
+def test_read_source_object_uses_shared_s3_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(source_storage, "_read_object", lambda key: key.encode())
+    assert source_storage.read_source_object("sources/123") == b"sources/123"
 
 @pytest.mark.asyncio
 async def test_embedding_client_orders_and_validates_vectors(

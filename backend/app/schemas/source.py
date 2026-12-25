@@ -8,8 +8,8 @@ SourceKind = Literal["fact", "style"]
 SourceStatus = Literal["pending", "processing", "ready", "failed", "deleting", "deleted"]
 
 
-class SourceResponse(BaseModel):
-    model_config = {"from_attributes": True}
+class SourceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     title: str
@@ -19,9 +19,17 @@ class SourceResponse(BaseModel):
     status: SourceStatus
     version: int
     size_bytes: int
-    error: str | None
+    source_url: str | None = None
+    error: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+SourceResponse = SourceOut
+
+
+class SourceCount(BaseModel):
+    total: int
 
 
 class SearchRequest(BaseModel):
@@ -45,7 +53,9 @@ class SearchRequest(BaseModel):
     @field_validator("context")
     @classmethod
     def normalize_context(cls, value: str | None) -> str | None:
-        return value.strip() or None if value is not None else None
+        if value is None:
+            return None
+        return value.strip() or None
 
 
 class EvidenceItem(BaseModel):

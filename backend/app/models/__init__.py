@@ -1,6 +1,18 @@
 """Import ORM models here so Alembic can discover their metadata."""
 
+from app.models.auth_session import AuthSession
 from app.models.conversation import Conversation, Message
+from app.models.conversation_memory import AgentMemory, ConversationSummary
 from app.models.source import Source, SourceChunk
+from app.models.user import User
 
-__all__ = ["Conversation", "Message", "Source", "SourceChunk"]
+__all__ = [
+    "AgentMemory",
+    "AuthSession",
+    "Conversation",
+    "ConversationSummary",
+    "Message",
+    "Source",
+    "SourceChunk",
+    "User",
+]

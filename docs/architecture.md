@@ -122,7 +122,12 @@ Supervisor
 ```text
 POST   /api/v1/sources
 GET    /api/v1/sources
+GET    /api/v1/sources/count
+GET    /api/v1/sources/{source_id}
+GET    /api/v1/sources/{source_id}/download
 POST   /api/v1/sources/search
+POST   /api/v1/sources/{source_id}/retry
+POST   /api/v1/sources/{source_id}/reindex
 GET    /api/v1/sources/{source_id}/citations/{chunk_id}
 DELETE /api/v1/sources/{source_id}
 POST   /api/v1/creations

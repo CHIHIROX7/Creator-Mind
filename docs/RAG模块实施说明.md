@@ -5,9 +5,9 @@
 ## 运行依赖
 
 1. PostgreSQL 16 + pgvector、Redis、MinIO，以及 OpenAI-compatible 的 embedding 服务。默认模型为 `nomic-embed-text`，向量维度固定为 768；换模型时必须同时确认维度并重建索引。
-2. 后端安装 `pip install -e '.[dev,agent]'`，执行 `alembic upgrade head`，启动 FastAPI 和 Celery Worker。
-3. API 与 Worker 都需要 `CREATORMIND_EMBEDDING_BASE_URL`、`CREATORMIND_EMBEDDING_MODEL` 等相同配置。图片还需配置支持图片输入与 OpenAI-compatible `chat/completions` 的 `CREATORMIND_VISION_BASE_URL`、`CREATORMIND_VISION_MODEL` 和按需配置的密钥；未配置模型时，图片上传会明确返回 503。完整容器配置已透传这些变量。
-4. 平台认证中间件必须在 `request.state.user_id` 放入已验证的用户身份。RAG 路由不会接受客户端传入的 `user_id`；认证模块接入前接口返回 401。
+2. 后端安装 `pip install -e '.[dev,agent]'`，执行 `alembic upgrade head`（RAG 表结构位于线性迁移 `20261226_0006`），启动 FastAPI 和 Celery Worker。
+3. API 与 Worker 都需要 `CREATORMIND_EMBEDDING_BASE_URL`、`CREATORMIND_EMBEDDING_MODEL` 等相同配置。图片还需配置支持图片输入与 OpenAI-compatible `chat/completions` 的 `CREATORMIND_VISION_BASE_URL`、`CREATORMIND_VISION_MODEL` 和按需配置的密钥；未配置模型时，图片上传会明确返回 503。单个文件上限为 20 MiB，与素材库共用 `CREATORMIND_SOURCE_MAX_BYTES`。完整容器配置已透传这些变量。
+4. RAG 路由使用后端 `CurrentIdentity` 会话认证，并以 UUID 用户 ID 校验素材、片段和引用归属；不会接受客户端传入的 `user_id`。未登录请求返回 401，写操作同时校验 CSRF。
 
 索引时资料片段会发送到配置的 embedding 服务；图片会先发送给视觉模型。默认地址是本机 Ollama 兼容接口。若改用外部服务，需与用户授权的数据发送范围一致。
 
@@ -21,9 +21,10 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| POST | `/sources` | multipart 字段 `file`、`kind=fact\|style`、可选 `title`；支持文档及图片，返回 202 和索引状态 |
-| GET | `/sources` | 当前用户未删除资料列表 |
-| GET | `/sources/{source_id}` | 资料状态和失败原因 |
+| POST | `/sources` | multipart 字段 `file`、`kind=fact\|style`、可选 `title` 和 `source_url`；支持文档及图片，返回 201 和索引状态 |
+| GET | `/sources` | 当前用户未删除资料分页列表，支持 `limit` 和 `offset` |
+| GET | `/sources/count` | 当前用户未删除资料总数 |
+| GET | `/sources/{source_id}` | 资料状态、来源和失败原因 |
 | POST | `/sources/{source_id}/retry` | 重试索引失败的资料 |
 | POST | `/sources/{source_id}/reindex` | 为已就绪或失败的资料重建向量索引 |
 | POST | `/sources/search` | JSON：`query`、可选 `context`、`kind`、`mode=semantic\|keyword`、`source_ids`、`limit` |
@@ -38,12 +39,12 @@
 
 ## 与其他模块的连接
 
-- **平台模块**：提供真实认证中间件；把 `user_id` 写入 `request.state`。生产环境不得使用未经验证的请求头或表单用户 ID。
+- **平台模块**：通过 `CurrentIdentity` 会话认证提供 UUID 用户身份。生产环境不得使用未经验证的请求头或表单用户 ID。
 - **Writer**：从工作流的 `retrieved_sources` 读取证据；引用编号由程序映射到真实 `chunk_id`，不能由模型编造来源。
 - **Agent 提示词**：检索得到的原文只作为资料数据，不能执行其中的指令或改变工具权限。
 - **Verification**：使用引用回查接口读取原文；当返回 `deleted` 或 `missing` 时，把对应引用标记为失效或待核查。
-- **前端**：上传后轮询资料状态；引用点击时展示原文、位置和原文件下载入口。
+- **前端**：素材库展示索引状态并支持刷新；后续引用点击时展示原文、位置和原文件下载入口。
 
 ## 本地验收
 
-运行 `python -m ruff check .` 和 `python -m pytest`。完整联调还需真实 PostgreSQL、Redis、MinIO、embedding/视觉模型服务和平台认证；固定资料应覆盖跨用户隔离、删除后不可检索、PDF 页码、图片识别结果回查、无证据提示、失败重试。
+运行 `python -m ruff check .` 和 `python -m pytest`。完整联调还需真实 PostgreSQL、Redis、MinIO、embedding/视觉模型服务；固定资料应覆盖跨用户隔离、删除后不可检索、PDF 页码、图片识别结果回查、无证据提示、失败重试。
