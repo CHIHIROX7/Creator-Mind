@@ -557,6 +557,7 @@ async def test_embedding_client_orders_and_validates_vectors(
         async def post(self, path: str, **kwargs: object) -> FakeResponse:
             assert path == "embeddings"
             assert kwargs["json"]["input"] == ["第一段", "第二段"]
+            assert kwargs["json"]["dimensions"] == 768
             return FakeResponse()
 
     monkeypatch.setattr(embedding_module.httpx, "AsyncClient", FakeHttpClient)

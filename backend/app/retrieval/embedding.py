@@ -24,7 +24,11 @@ class EmbeddingClient:
                 batch = texts[start : start + 16]
                 response = await client.post(
                     "embeddings",
-                    json={"model": settings.embedding_model, "input": batch},
+                    json={
+                        "model": settings.embedding_model,
+                        "input": batch,
+                        "dimensions": settings.embedding_dimensions,
+                    },
                     headers=headers,
                 )
                 response.raise_for_status()
