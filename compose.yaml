@@ -68,6 +68,12 @@ services:
       CREATORMIND_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-creatormind}
       CREATORMIND_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-creatormind_dev_secret}
       CREATORMIND_S3_BUCKET: ${S3_BUCKET:-creatormind}
+      CREATORMIND_EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://host.docker.internal:11434/v1}
+      CREATORMIND_EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      CREATORMIND_EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      CREATORMIND_VISION_BASE_URL: ${VISION_BASE_URL:-http://host.docker.internal:11434/v1}
+      CREATORMIND_VISION_MODEL: ${VISION_MODEL:-}
+      CREATORMIND_VISION_API_KEY: ${VISION_API_KEY:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -98,6 +104,12 @@ services:
       CREATORMIND_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-creatormind}
       CREATORMIND_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-creatormind_dev_secret}
       CREATORMIND_S3_BUCKET: ${S3_BUCKET:-creatormind}
+      CREATORMIND_EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://host.docker.internal:11434/v1}
+      CREATORMIND_EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      CREATORMIND_EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      CREATORMIND_VISION_BASE_URL: ${VISION_BASE_URL:-http://host.docker.internal:11434/v1}
+      CREATORMIND_VISION_MODEL: ${VISION_MODEL:-}
+      CREATORMIND_VISION_API_KEY: ${VISION_API_KEY:-}
     volumes:
       - ./backend:/app
     depends_on:

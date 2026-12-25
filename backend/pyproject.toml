@@ -17,6 +17,8 @@ dependencies = [
   "fastapi>=0.115,<1.0",
   "httpx>=0.28,<1.0",
   "pgvector>=0.3.6,<1.0",
+  "pillow>=11.0,<13.0",
+  "pypdf>=5.0,<7.0",
   "pydantic>=2.10,<3.0",
   "pydantic-settings>=2.6,<3.0",
   "python-multipart>=0.0.12,<1.0",
@@ -43,6 +45,7 @@ include = ["app*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-q"
 
 [tool.ruff]

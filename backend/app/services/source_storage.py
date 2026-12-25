@@ -61,10 +61,15 @@ def put_source_object(source: Source, file: BinaryIO) -> None:
         client.put_object(**params)
 
 
+def delete_source_object(object_key: str) -> None:
+    """Delete an original and surface storage failures to the caller."""
+    _s3().delete_object(Bucket=settings.s3_bucket, Key=object_key)
+
+
 def discard_source_object(object_key: str) -> None:
     """Best-effort compensation when the metadata is known to be uncommitted."""
     try:
-        _s3().delete_object(Bucket=settings.s3_bucket, Key=object_key)
+        delete_source_object(object_key)
     except (BotoCoreError, ClientError):
         logger.exception("Could not clean up source object %s", object_key)
 
@@ -73,6 +78,11 @@ def _read_object(object_key: str) -> bytes:
     response = _s3().get_object(Bucket=settings.s3_bucket, Key=object_key)
     with closing(response["Body"]) as body:
         return body.read()
+
+
+def read_source_object(object_key: str) -> bytes:
+    """Read an object by key for trusted in-process indexing jobs."""
+    return _read_object(object_key)
 
 
 async def get_owned_source(db: AsyncSession, asset_id: UUID, *, user_id: UUID) -> Source | None:

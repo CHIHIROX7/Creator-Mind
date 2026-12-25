@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import CreateSchema, DropSchema
@@ -35,12 +35,13 @@ async def resource_database():
         url,
         poolclass=NullPool,
         hide_parameters=True,
-        connect_args={"server_settings": {"search_path": schema}},
+        connect_args={"server_settings": {"search_path": f"{schema},public"}},
     )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     created = False
     try:
         async with engine.begin() as conn:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.execute(CreateSchema(schema))
             created = True
             await conn.run_sync(Base.metadata.create_all)
@@ -94,6 +95,7 @@ def client_for(token: str) -> httpx.AsyncClient:
 
 @pytest.fixture(params=["memory", "s3"])
 def material_storage(request, monkeypatch):
+    monkeypatch.setattr(sources, "enqueue_index", lambda source: None)
     if request.param == "memory":
         objects = {}
 

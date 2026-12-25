@@ -14,13 +14,13 @@ CreatorMind 是面向科技、教育、科普类知识创作者的**个性化可
 - PostgreSQL / Redis 就绪检查
 - Celery Worker 与 LangGraph 三阶段流程占位
 - Alembic 数据库迁移与 pgvector 扩展
+- RAG 后端：文档与图片上传、异步索引、上下文检索、引用回查和删除接口
 - Docker Compose 本地基础设施，以及可选的完整容器开发环境
-- 素材库支持导入 PDF、Markdown 和 TXT，原文件保存在 MinIO，来源和文件信息保存在 PostgreSQL
-
+- 素材库支持导入 PDF、Markdown、TXT、PNG、JPEG 和 WebP，原文件保存在 MinIO，来源和文件信息保存在 PostgreSQL
 - 本机单账号认证：登录、退出、修改密码、本机初始化与重置
 - 会话与消息持久化，素材和会话均按用户隔离
 
-> 首期支持本机单账号使用。RAG、聊天生成和任务持久化仍待接入。
+> 首期支持本机单账号使用。素材上传、异步索引与 RAG 检索已接入认证和素材库；图片视觉解析、Embedding 与创作模型服务需按环境配置。使用方式见 [RAG 模块实施说明](docs/RAG模块实施说明.md)。
 
 ## 技术栈
 
@@ -194,15 +194,19 @@ npm run build
 - `CREATORMIND_LLM_BASE_URL`
 - `CREATORMIND_LLM_MODEL`
 - `CREATORMIND_LLM_API_KEY`
+- `CREATORMIND_EMBEDDING_BASE_URL`
+- `CREATORMIND_EMBEDDING_MODEL`
+- `CREATORMIND_VISION_BASE_URL`
+- `CREATORMIND_VISION_MODEL`
+- `CREATORMIND_SOURCE_MAX_BYTES`（默认 20 MiB）
 
 ## 下一阶段
 
 1. 公网认证与运行安全演进（当前仅本机单账号闭环）
-2. 素材上传、解析、切片和向量索引
-3. 创建任务 API 与 Celery 异步执行
-4. 接入真实 LLM、检索与引用定位
-5. 事实主张结构化、证据关联与冲突提示
-6. 草稿版本、审核反馈和导出
-7. 个性化记忆的确认、编辑与删除流程
+2. 创建创作任务 API，并联调检索、写作、核查与引用回查流程
+3. 接入真实 LLM 与模型服务，验证 RAG 端到端效果
+4. 事实主张结构化、证据关联与冲突提示
+5. 草稿版本、审核反馈和导出
+6. 个性化记忆的确认、编辑与删除流程
 
 更多设计说明见 [docs/architecture.md](docs/architecture.md)。

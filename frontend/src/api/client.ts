@@ -5,13 +5,22 @@ export interface HealthResponse {
   environment: string
 }
 
+export type SourceKind = 'fact' | 'style'
+export type SourceStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' | 'deleted'
+
 export interface Source {
   id: string
+  title: string
   filename: string
   content_type: string
+  kind: SourceKind
+  status: SourceStatus
+  version: number
   size_bytes: number
   source_url: string | null
+  error: string | null
   created_at: string
+  updated_at: string
 }
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')

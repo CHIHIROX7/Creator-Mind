@@ -27,7 +27,9 @@ def library(monkeypatch):
     objects = {}
 
     def add(source):
-        source.created_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        source.created_at = now
+        source.updated_at = now
         records[source.id] = source
 
     def put(source, file):
@@ -40,6 +42,7 @@ def library(monkeypatch):
     discard_object = Mock(side_effect=lambda key: objects.pop(key, None))
     monkeypatch.setattr(sources, "put_source_object", put_object)
     monkeypatch.setattr(sources, "discard_source_object", discard_object)
+    monkeypatch.setattr(sources, "enqueue_index", lambda source: None)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[current_identity] = lambda: Identity(User(id=USER_ID), AuthSession())
     app.dependency_overrides[require_csrf] = lambda: None
@@ -68,6 +71,9 @@ def test_uploaded_file_is_available_by_source_id(library):
     assert asset["source_url"] == "https://example.com/notes"
     assert asset["size_bytes"] == len(b"# Notes")
     assert asset["content_type"] == "text/markdown"
+    assert asset["title"] == "参考.md"
+    assert asset["kind"] == "fact"
+    assert asset["status"] == "pending"
     assert source.user_id == USER_ID
     assert "object_key" not in asset
     assert objects[source.object_key] == b"# Notes"

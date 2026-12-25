@@ -19,6 +19,18 @@ const uploadMessage = ref('')
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const sizeFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
 
+const sourceStatusLabels: Record<string, string> = {
+  pending: '等待索引',
+  processing: '索引中',
+  ready: '可检索',
+  failed: '索引失败',
+  deleting: '删除中',
+  deleted: '已删除',
+}
+function formatStatus(status: string) {
+  return sourceStatusLabels[status] ?? status
+}
+
 async function loadSources(nextPage = page.value) {
   loading.value = true
   listError.value = ''
@@ -55,7 +67,7 @@ async function upload() {
   uploading.value = true
   try {
     const source = await api.uploadSource(file, sourceUrl.value.trim())
-    uploadMessage.value = `已导入「${source.filename}」`
+    uploadMessage.value = `已导入「${source.filename}」，正在建立索引`
     selectedFile.value = null
     sourceUrl.value = ''
     if (fileInput.value) fileInput.value.value = ''
@@ -93,11 +105,12 @@ onMounted(() => loadSources())
         </div>
         <p v-if="listError" role="alert" class="px-5 py-3 text-sm text-rose-700">{{ listError }}</p>
         <div class="overflow-x-auto" :aria-busy="loading">
-          <table class="w-full min-w-[560px] text-left">
+          <table class="w-full min-w-[700px] text-left">
             <thead class="bg-ink-50 text-[11px] font-medium text-ink-500">
               <tr>
                 <th scope="col" class="px-5 py-3">文件名</th>
                 <th scope="col" class="px-5 py-3">大小</th>
+                <th scope="col" class="px-5 py-3">索引状态</th>
                 <th scope="col" class="px-5 py-3">来源</th>
                 <th scope="col" class="px-5 py-3">导入时间</th>
               </tr>
@@ -106,6 +119,7 @@ onMounted(() => loadSources())
               <tr v-for="source in sources" :key="source.id">
                 <td class="max-w-64 break-all px-5 py-3 font-medium">{{ source.filename }}</td>
                 <td class="whitespace-nowrap px-5 py-3">{{ formatSize(source.size_bytes) }}</td>
+                <td class="whitespace-nowrap px-5 py-3"><span :title="source.error ?? undefined">{{ formatStatus(source.status) }}</span></td>
                 <td class="px-5 py-3">
                   <a v-if="source.source_url" :href="source.source_url" target="_blank" rel="noopener noreferrer"
                     class="text-brand-700 underline underline-offset-2">原始来源</a>
@@ -114,7 +128,7 @@ onMounted(() => loadSources())
                 <td class="whitespace-nowrap px-5 py-3">{{ dateFormat.format(new Date(source.created_at)) }}</td>
               </tr>
               <tr v-if="!sources.length && !listError">
-                <td colspan="4" class="px-5 py-14 text-center text-ink-500">
+                <td colspan="5" class="px-5 py-14 text-center text-ink-500">
                   {{ loading ? '正在加载素材…' : '还没有素材' }}
                 </td>
               </tr>
@@ -133,9 +147,9 @@ onMounted(() => loadSources())
         <h3 class="panel-heading">导入素材</h3>
         <div class="space-y-2">
           <label for="source-file" class="block text-sm font-medium text-ink-800">选择文件</label>
-          <input id="source-file" ref="fileInput" type="file" accept=".pdf,.md,.txt" required
+          <input id="source-file" ref="fileInput" type="file" accept=".pdf,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp" required
             :disabled="uploading" aria-describedby="source-file-help" class="block w-full text-sm text-ink-700" @change="selectFile" />
-          <p id="source-file-help" class="text-xs text-ink-500">支持 PDF、Markdown 和 TXT，单文件上限 20 MiB。</p>
+          <p id="source-file-help" class="text-xs text-ink-500">支持 PDF、Markdown、TXT、PNG、JPEG 和 WebP，单文件上限 20 MiB。图片索引需要配置视觉模型。</p>
         </div>
         <div class="space-y-2">
           <label for="source-url" class="block text-sm font-medium text-ink-800">来源链接（选填）</label>
