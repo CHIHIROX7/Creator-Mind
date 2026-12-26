@@ -14,6 +14,7 @@ CreatorMind 的 FastAPI 后端。开发与启动方式见仓库根目录 `README
 | `GET /api/v1/sources` | 按导入时间倒序分页，支持 `limit` 和 `offset`，隐藏已删除素材。 |
 | `GET /api/v1/sources/count` | 返回未删除素材总数 `{"total": N}`，供首页统计使用。 |
 | `GET /api/v1/sources/{source_id}` | 查询素材元数据、索引状态和失败原因。 |
+| `PATCH /api/v1/sources/{source_id}` | 使用 CSRF 令牌更新本人的素材来源。提交 `{"source_url":"https://example.org/article"}`，传 `null` 清除链接。 |
 | `GET /api/v1/sources/{source_id}/download` | 下载当前用户拥有的原文件。 |
 | `POST /api/v1/sources/search` | 语义或关键词检索已就绪素材，返回可回查的证据。 |
 | `POST /api/v1/sources/{source_id}/retry` | 重试索引失败的素材。 |

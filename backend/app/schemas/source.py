@@ -2,10 +2,16 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 SourceKind = Literal["fact", "style"]
 SourceStatus = Literal["pending", "processing", "ready", "failed", "deleting", "deleted"]
+
+
+class SourceLinkUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_url: HttpUrl | None
 
 
 class SourceOut(BaseModel):

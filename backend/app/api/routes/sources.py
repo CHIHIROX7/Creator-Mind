@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile, status
 from pydantic import HttpUrl
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
@@ -26,6 +26,7 @@ from app.schemas.source import (
     SearchResponse,
     SourceCount,
     SourceKind,
+    SourceLinkUpdate,
     SourceOut,
 )
 from app.services.source_storage import (
@@ -192,6 +193,26 @@ async def get_source(source_id: UUID, db: DbSession, identity: CurrentIdentity) 
     source = await get_owned_source(db, source_id, user_id=identity.user.id)
     if source is None:
         raise HTTPException(status_code=404, detail="素材不存在")
+    return source
+
+
+@router.patch("/{source_id}", response_model=SourceOut, dependencies=[CsrfProtected])
+async def update_source_link(
+    source_id: UUID, payload: SourceLinkUpdate, db: DbSession, identity: CurrentIdentity
+) -> Source:
+    source = await db.scalar(
+        update(Source)
+        .where(
+            Source.id == source_id,
+            Source.user_id == identity.user.id,
+            Source.status.not_in(("deleting", "deleted")),
+        )
+        .values(source_url=str(payload.source_url) if payload.source_url is not None else None)
+        .returning(Source)
+    )
+    if source is None:
+        raise HTTPException(status_code=404, detail="素材不存在")
+    await db.commit()
     return source
 
 

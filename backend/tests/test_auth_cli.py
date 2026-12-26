@@ -203,7 +203,10 @@ async def pg_engine() -> AsyncIterator[AsyncEngine]:
 
 async def _create_tables(engine: AsyncEngine) -> None:
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(
+            Base.metadata.create_all,
+            tables=[User.__table__, AuthSession.__table__, Conversation.__table__],
+        )
 
 
 async def test_pg_concurrent_initialization_creates_one_account(pg_engine: AsyncEngine) -> None:

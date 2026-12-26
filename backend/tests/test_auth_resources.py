@@ -44,7 +44,8 @@ async def resource_database():
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.execute(CreateSchema(schema))
             created = True
-            await conn.run_sync(Base.metadata.create_all)
+            # The fresh test schema must own its tables even if public has matching names.
+            await conn.run_sync(Base.metadata.create_all, checkfirst=False)
 
         async def isolated_db() -> AsyncIterator:
             async with sessions() as db:
@@ -161,6 +162,17 @@ async def test_materials_are_private_to_the_uploading_user(resource_database) ->
         assert (await b.get(path)).json() == []
         assert (await b.get(f"{path}/count")).json() == {"total": 0}
         assert (await b.get(f"{path}/{asset['id']}")).status_code == 404
+        detail = f"{path}/{asset['id']}"
+        link = {"source_url": "https://example.org/notes"}
+        invalid = await a.patch(detail, json=link, headers={"X-CSRF-Token": "invalid"})
+        assert invalid.status_code == 403
+        assert (await b.patch(detail, json=link)).status_code == 404
+        assert (await a.patch(detail, json={"source_url": "javascript:void(0)"})).status_code == 422
+        updated = (await a.patch(detail, json=link)).json()
+        assert updated["version"] == asset["version"]
+        assert updated["status"] == asset["status"]
+        assert (await a.get(detail)).json()["source_url"] == link["source_url"]
+        assert (await a.patch(detail, json={"source_url": None})).json()["source_url"] is None
 
         async with sessions() as db:
             asset_id = UUID(asset["id"])

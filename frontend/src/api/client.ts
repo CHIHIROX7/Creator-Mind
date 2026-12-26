@@ -125,6 +125,11 @@ export const api = {
   countSources: () => request<{ total: number }>('/sources/count', {}, { private: true }),
   listSources: (limit: number, offset: number) =>
     request<Source[]>(`/sources?limit=${limit}&offset=${offset}`, {}, { private: true }),
+  updateSourceLink: (id: string, sourceUrl: string | null) => request<Source>(
+    `/sources/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify({ source_url: sourceUrl }) },
+    { private: true },
+  ),
   uploadSource: (file: File, sourceUrl: string) => {
     const body = new FormData()
     body.set('file', file)
