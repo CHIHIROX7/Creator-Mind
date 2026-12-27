@@ -9,6 +9,21 @@ from app.retrieval.service import index_source
 from app.workers.celery_app import celery_app
 
 
+@celery_app.task(name="creation.run", ignore_result=True, time_limit=settings.creation_timeout)
+def create_article(job_id: str, attempt: int) -> None:
+    from app.services.creation_jobs import execute_job
+
+    async def run() -> None:
+        engine = create_async_engine(settings.database_url, poolclass=NullPool)
+        try:
+            async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+                await execute_job(db, UUID(job_id), attempt)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
 @celery_app.task(name="system.ping")
 def ping() -> dict[str, str]:
     """Small smoke-test task for validating the worker and broker."""

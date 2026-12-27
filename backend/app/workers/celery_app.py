@@ -8,6 +8,8 @@ celery_app = Celery(
     backend=settings.celery_result_backend,
 )
 celery_app.conf.update(
+    worker_concurrency=settings.creation_concurrency,
+    worker_prefetch_multiplier=1,
     task_serializer="json",
     result_serializer="json",
     accept_content=["json"],

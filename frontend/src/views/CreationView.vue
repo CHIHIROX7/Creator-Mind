@@ -4,6 +4,7 @@ import { EditorContent, useEditor } from '@tiptap/vue-3'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, api, request, type Source } from '@/api/client'
 import ResearchResults from '@/components/ResearchResults.vue'
+import CreationJobs from '@/components/CreationJobs.vue'
 import ArticleAssistant from '@/components/ArticleAssistant.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
@@ -79,23 +80,50 @@ async function loadMaterials() {
   }
 }
 
+const jobs = ref<InstanceType<typeof CreationJobs>>()
+let previous: { body: string; key: string } | undefined
+
+async function importJob(id: string) {
+  if (busy.value || controller.signal.aborted) return
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await request<Draft & { topic: string }>('/workflow/jobs/' + id,
+      { signal: controller.signal }, { private: true })
+    if (controller.signal.aborted || !result.draft) return
+    if (editor.value?.getText().trim() && !window.confirm('替换当前正文并作为新草稿打开？')) return
+    workId.value = undefined
+    title.value = result.topic
+    applyDraft(result)
+    if (result.error_message) error.value = userMessage(result.error_message)
+  } catch (e) {
+    if (!controller.signal.aborted) error.value = e instanceof Error ? e.message : '导入失败'
+  } finally { busy.value = false }
+}
+
 async function generate() {
   if (busy.value || controller.signal.aborted) return
-  if (editor.value?.getText().trim() && !window.confirm('新文章将替换当前正文，继续吗？')) return
+  if (editor.value?.getText().trim() && !window.confirm('保留当前正文，另建一个创作任务？')) return
   busy.value = true
   error.value = ''
   exportMessage.value = ''
   try {
-    const result = await request<Draft>('/workflow/create', {
-      method: 'POST', signal: controller.signal,
-      body: JSON.stringify({
-        topic: title.value.trim(), format: format.value, audience: audience.value,
-        length: length.value, use_sources: sourceId.value !== 'none',
-        mode: mode.value, source_ids: sourceId.value && sourceId.value !== 'none' ? [sourceId.value] : null,
-      }),
+    const body = JSON.stringify({
+      topic: title.value.trim(), format: format.value, audience: audience.value,
+      length: length.value, use_sources: sourceId.value !== 'none',
+      mode: mode.value, source_ids: sourceId.value && sourceId.value !== 'none' ? [sourceId.value] : null,
+    })
+    if (previous?.body !== body) previous = { body, key: crypto.randomUUID() }
+    const result = await request<Omit<Draft, 'status'> & { id: string; status: Draft['status'] | 'queued' | 'running' }>('/workflow/jobs', {
+      method: 'POST', signal: controller.signal, body, headers: { 'Idempotency-Key': previous.key },
     }, { private: true })
+    previous = undefined
     if (!controller.signal.aborted) {
-      if (result.draft) applyDraft(result)
+      if (result.id) void jobs.value?.refresh(0)
+      if (result.draft && editor.value?.isEmpty && (result.status === 'completed' || result.status === 'failed')) {
+        workId.value = undefined
+        applyDraft({ ...result, status: result.status })
+      }
       if (result.status === 'failed') error.value = userMessage(result.error_message || '生成失败，请重试。')
     }
   } catch (err) {
@@ -207,6 +235,7 @@ onBeforeUnmount(() => {
       <p v-if="recovered" role="status" class="mt-3 text-sm text-brand-700">已恢复上次登录时保留的草稿。</p>
     </div>
 
+    <CreationJobs ref="jobs" :signal="controller.signal" @select="importJob" />
     <div class="grid items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
       <form class="panel min-w-0 space-y-5 p-5 sm:p-6" @submit.prevent="generate">
         <h3 class="text-base font-semibold text-ink-950">开始写作</h3>

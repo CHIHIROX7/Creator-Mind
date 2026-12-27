@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { useRoute } from 'vue-router'
 
 defineProps<{
@@ -12,6 +13,7 @@ defineEmits<{
 const route = useRoute()
 
 const navItems = [
+  ...(useAuthStore().user?.role === 'admin' ? [{ name: 'accounts', label: '账号管理', icon: '管' }] : []),
   { name: 'dashboard', label: '工作台', icon: '创' },
   { name: 'creation', label: '文章创作', icon: '写' },
   { name: 'works', label: '我的作品', icon: '作' },

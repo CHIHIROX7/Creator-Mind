@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     app_name: str = "CreatorMind API"
     app_version: str = "0.1.0"
     environment: Literal["development", "test", "production"] = "development"
+    creation_timeout: int = Field(600, ge=30, le=3600)
+    creation_concurrency: int = Field(2, ge=1, le=32)
     debug: bool = True
     api_v1_prefix: str = "/api/v1"
     secret_key: str = "change-me-in-production"

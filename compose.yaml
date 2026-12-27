@@ -93,6 +93,8 @@ services:
     profiles: ["full"]
     build:
       context: ./backend
+    env_file:
+      - ./backend/.env
     command: celery -A app.workers.celery_app:celery_app worker --loglevel=info
     environment:
       CREATORMIND_ENVIRONMENT: development

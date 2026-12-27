@@ -5,7 +5,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 class PrivateResponseMiddleware:
     def __init__(self, app: ASGIApp, api_prefix: str) -> None:
         self.app = app
-        self.prefixes = (f"{api_prefix}/auth", f"{api_prefix}/conversations")
+        self.prefixes = (
+            f"{api_prefix}/auth",
+            f"{api_prefix}/conversations",
+            f"{api_prefix}/admin",
+            f"{api_prefix}/workflow/jobs",
+        )
         self.sources_prefix = f"{api_prefix}/sources"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

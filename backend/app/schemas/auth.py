@@ -11,6 +11,7 @@ class UserOut(BaseModel):
 
     id: UUID
     username: str
+    role: str = "user"
 
 
 class SessionOut(BaseModel):

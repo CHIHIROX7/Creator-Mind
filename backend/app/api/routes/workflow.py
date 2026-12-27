@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from functools import partial
 from typing import Literal
 from uuid import UUID
@@ -37,6 +38,15 @@ async def create_content(
     body: CreationRequest, identity: CurrentIdentity, db: DbSession, response: Response
 ) -> CreationResponse:
     response.headers["Cache-Control"] = "no-store"
+    return await run_creation(body, identity.user.id, db)
+
+
+async def run_creation(
+    body: CreationRequest,
+    user_id: UUID,
+    db: DbSession,
+    progress: Callable[[str], None] | None = None,
+) -> CreationResponse:
     # The structured creation form already specifies its intent and validated slots.
     intent = IntentResult(
         intent=Intent.CREATE_CONTENT,
@@ -48,7 +58,7 @@ async def create_content(
     tools = {
         **research_tools(
             db,
-            identity.user.id,
+            user_id,
             source_ids=body.source_ids if body.use_sources else [],
             mode=body.mode,
         ),
@@ -59,8 +69,9 @@ async def create_content(
             execute_workflow,
             body.topic,
             tools=tools,
-            execution_context={"user_id": str(identity.user.id)},
+            execution_context={"user_id": str(user_id)},
             classifier=lambda *_: intent,
+            progress=progress,
         )
     )
     result = state.get("result", {})
@@ -83,7 +94,8 @@ async def create_content(
     error_message = None
     if not completed:
         error_message = (
-            state["error_message"] if state.get("error_code") == "model_error"
+            state["error_message"]
+            if state.get("error_code") == "model_error"
             else messages.get(step, "创作流程执行失败，请重试。")
         )
     return CreationResponse(

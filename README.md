@@ -11,7 +11,7 @@ CreatorMind 是一个面向知识型内容创作者的创作工作台。它把�
 - **素材库**：上传 PDF、Markdown、TXT、PNG、JPEG、WebP，查看或下载原文件，查看索引状态，重试或重建索引，也可以删除素材。
 - **创作助手**：保存多轮会话，支持一般对话、素材检索、文章生成、事实核查和当前会话草稿修改。可查看或清理长期记忆。
 - **我的作品**：保存文章到数据库，重新打开编辑或删除。
-- **账号与访问控制**：本机初始化账号、登录、退出、修改密码；素材、对话、记忆和作品按账号隔离。
+- **账号与访问控制**：本机初始化管理员、普通用户注册、账号管理、登录、退出、修改密码；素材、对话、记忆和作品按账号隔离。
 
 ## 总体架构
 
@@ -35,7 +35,7 @@ PostgreSQL 16     Redis + Celery       MinIO / S3
 + pgvector        素材异步索引          原始文件
 ```
 
-文章生成由 API 请求调用 Workflow；素材解析和向量索引通过 Celery 异步处理。模型通过 OpenAI-compatible Chat Completions 接口调用。语义检索使用配置的 Embedding 服务，向量维度为 768。
+创作页提交后台任务，Celery 执行文章生成、素材解析和向量索引。模型通过 OpenAI-compatible Chat Completions 接口调用。语义检索使用配置的 Embedding 服务，向量维度为 768。
 
 ### 主要技术栈
 
@@ -56,7 +56,7 @@ backend/
   app/api/routes/   认证、素材、对话、创作、文章和作品 API
   app/models/       SQLAlchemy 数据模型
   app/retrieval/    文档切片、向量与关键词检索、引用回查
-  app/workers/      Celery 素材索引任务
+  app/workers/      Celery 素材索引与文章创作任务
   alembic/          数据库迁移
   tests/            后端测试和中文意图评测样例
 frontend/
@@ -85,7 +85,7 @@ compose.yaml        本地基础设施及可选全栈容器配置
 docker compose up -d postgres redis minio
 ```
 
-打开一个 PowerShell 窗口，迁移数据库并初始化本机账号：
+打开一个 PowerShell 窗口，迁移数据库并初始化管理员。升级前请核对[原账号的管理员迁移规则](docs/accounts-jobs.md)，已有管理员时跳过第二条 Python 命令。
 
 ```powershell
 Set-Location backend
@@ -102,11 +102,11 @@ Set-Location backend
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --no-proxy-headers
 ```
 
-再开一个窗口启动素材索引 Worker：
+再开一个窗口启动素材索引与文章创作 Worker。
 
 ```powershell
 Set-Location backend
-.\.venv\Scripts\python.exe -m celery -A app.workers.celery_app:celery_app worker --loglevel=info --pool=solo
+.\.venv\Scripts\python.exe -m celery -A app.workers.celery_app:celery_app worker --loglevel=info --pool=threads
 ```
 
 最后启动前端：
@@ -174,7 +174,9 @@ API 前缀为 `/api/v1`。主要入口如下：
 |---|---|
 | `/auth/*` | 登录、退出、当前身份、修改密码和 CSRF |
 | `/sources` | 上传、分页列表、计数、全文下载、检索、核查、索引重试/重建和删除 |
-| `/workflow/create` | Research → Writer → Verification 创作流程 |
+| `/workflow/create` | 保留同步创作接口 |
+| `/workflow/jobs` | 异步创作、任务列表、详情与失败重试 |
+| `/auth/register`、`/admin/users` | 注册与管理员账号操作 |
 | `/article/assist` | 标题/摘要/发布文案、选段改写和学习卡片/测验 |
 | `/conversations` | 会话和消息历史、会话记忆管理 |
 | `/conversations/{id}/chat` | 真实聊天及意图驱动的工具流程 |
@@ -218,9 +220,9 @@ npm run build
 ## 当前边界
 
 - 内容生成与核查依赖模型配置；事实核查基于当前素材和基础匹配规则，不能替代人工审核。
-- 创作 Workflow 当前在 API 请求中同步执行；素材解析和向量索引由 Celery 异步执行。
+- 创作页需要运行 Celery Worker。用户可离开页面，稍后从“我的创作任务”导入正文。
 - 聊天与作品按账号持久化。创作页未保存的临时正文不等同于已保存作品；请点击“保存到作品”或下载。
-- 当前账号由本机命令初始化，不提供公开注册流程。
+- 注册仅创建普通用户，管理员由本机初始化。详见[账号管理及异步创作验收步骤](docs/accounts-jobs.md)。
 - 图片索引依赖额外视觉模型；文本素材不依赖视觉模型。
 
 ## 相关文档
