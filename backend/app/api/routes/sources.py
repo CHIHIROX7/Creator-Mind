@@ -9,14 +9,15 @@ from uuid import UUID, uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile, status
-from pydantic import HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from app.agents.research import VerificationResult, verify_draft
 from app.api.deps import CsrfProtected, CurrentIdentity, DbSession
 from app.core.config import settings
-from app.models.source import Source
+from app.models.source import Source, SourceChunk
 from app.retrieval.image import prepare_image
 from app.retrieval.parser import content_type_for
 from app.retrieval.service import delete_source, resolve_citation, search_sources
@@ -176,6 +177,47 @@ async def count_sources(db: DbSession, identity: CurrentIdentity) -> SourceCount
     return SourceCount(total=total or 0)
 
 
+class VerifySourcesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=30000)
+    chunk_ids: list[UUID] = Field(min_length=1, max_length=20)
+
+
+@router.post("/verify", dependencies=[CsrfProtected])
+async def verify_sources(
+    body: VerifySourcesRequest, db: DbSession, identity: CurrentIdentity, response: Response
+) -> VerificationResult:
+    response.headers["Cache-Control"] = "no-store"
+    if len(set(body.chunk_ids)) != len(body.chunk_ids):
+        raise HTTPException(422, "引用片段不能重复")
+    rows = await db.execute(
+        select(SourceChunk.id, SourceChunk.content, SourceChunk.origin)
+        .join(Source, Source.id == SourceChunk.source_id)
+        .where(
+            Source.user_id == identity.user.id,
+            SourceChunk.user_id == identity.user.id,
+            Source.kind == "fact",
+            Source.status == "ready",
+            SourceChunk.source_version == Source.version,
+            SourceChunk.id.in_(body.chunk_ids),
+        )
+    )
+    chunks = {row.id: row for row in rows}
+    if len(chunks) != len(body.chunk_ids):
+        raise HTTPException(409, "部分证据已不可用，请重新检索后核对引用编号")
+    # Preserve Writer numbering even when PostgreSQL returns rows in another order.
+    sources = [
+        dict(
+            evidence_id=f"E{i}",
+            source_kind="fact",
+            excerpt=chunks[key].content,
+            origin=chunks[key].origin,
+        )
+        for i, key in enumerate(body.chunk_ids, 1)
+    ]
+    return await run_in_threadpool(verify_draft, body.text, sources)
+
+
 @router.post("/search", response_model=SearchResponse)
 async def search(
     request: SearchRequest, db: DbSession, identity: CurrentIdentity
@@ -196,9 +238,7 @@ async def get_source(source_id: UUID, db: DbSession, identity: CurrentIdentity) 
 
 
 @router.get("/{source_id}/download")
-async def download_source(
-    source_id: UUID, db: DbSession, identity: CurrentIdentity
-) -> Response:
+async def download_source(source_id: UUID, db: DbSession, identity: CurrentIdentity) -> Response:
     source = await get_owned_source(db, source_id, user_id=identity.user.id)
     if source is None or source.status in ("deleting", "deleted"):
         raise HTTPException(status_code=404, detail="素材不存在")
