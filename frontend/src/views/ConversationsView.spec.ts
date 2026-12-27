@@ -5,8 +5,11 @@ import ConversationsView from './ConversationsView.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
 import { conversationsApi } from '@/api/conversations'
+import { api } from '@/api/client'
 
-vi.mock('@/api/conversations', () => ({ conversationsApi: { list: vi.fn(), messages: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), send: vi.fn() } }))
+const push = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }), useRoute: () => ({ query: {} }) }))
+vi.mock('@/api/conversations', () => ({ conversationsApi: { list: vi.fn(), messages: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), send: vi.fn(), chat: vi.fn() } }))
 const conversation = { id: 'one', title: '会话', created_at: '2026-01-01', updated_at: '2026-01-01' }
 
 describe('conversation identity boundary', () => {
@@ -14,6 +17,7 @@ describe('conversation identity boundary', () => {
   let wrapper: VueWrapper | undefined
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(api, 'listSources').mockResolvedValue([])
     vi.stubGlobal('BroadcastChannel', undefined)
     setActivePinia(createPinia())
     auth = useAuthStore()
@@ -89,5 +93,65 @@ describe('conversation identity boundary', () => {
     await wrapper.get('textarea').setValue('normal route draft')
     wrapper.unmount(); wrapper = undefined
     expect(useDraftsStore().chats).toEqual([])
+  })
+
+  const reply = () => ({
+    status: 'completed' as const,
+    user_message: { id: 'user-message', conversation_id: 'one', role: 'user' as const, content: '帮我写文章', created_at: '2026-01-01' },
+    assistant_message: { id: 'assistant-message', conversation_id: 'one', role: 'assistant' as const, content: '这是文章正文', created_at: '2026-01-01', workflow_result: { status: 'completed', intent: 'create_content', draft: '这是文章正文', intent_slots: { topic: '阅读' } } },
+  })
+  it('sends through real chat endpoint and transfers a draft into the editor', async () => {
+    vi.mocked(conversationsApi.chat).mockResolvedValue(reply())
+    wrapper = mount(ConversationsView)
+    await flushPromises()
+    await wrapper.get('textarea').setValue('帮我写文章')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ content: '帮我写文章', mode: 'auto', use_sources: false }))
+    expect(conversationsApi.send).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('这是文章正文')
+    await wrapper.findAll('button').find((button) => button.text() === '带到文章编辑器')!.trigger('click')
+    expect(useDraftsStore().creation?.title).toBe('阅读')
+    expect(JSON.stringify(useDraftsStore().creation?.content)).toContain('这是文章正文')
+    expect(push).toHaveBeenCalledWith({ name: 'creation' })
+  })
+  it('reuses request id after an unknown delivery outcome', async () => {
+    vi.mocked(conversationsApi.chat).mockRejectedValueOnce(new Error('网络中断')).mockResolvedValueOnce(reply())
+    wrapper = mount(ConversationsView)
+    await flushPromises()
+    await wrapper.get('textarea').setValue('帮我写文章')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('帮我写文章')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const calls = vi.mocked(conversationsApi.chat).mock.calls
+    expect(calls[0][1].request_id).toBe(calls[1][1].request_id)
+    expect(wrapper.text()).toContain('这是文章正文')
+  })
+  it('retries a persisted failed message and replaces it by id', async () => {
+    const body = { request_id: 'retry', content: '帮我写文章', mode: 'chat' as const, use_sources: false, source_ids: null, search_mode: 'keyword' as const }
+    vi.mocked(conversationsApi.messages).mockResolvedValue([{ ...reply().user_message, workflow_result: { status: 'failed', request: body, error_message: '暂时不可用' } }])
+    vi.mocked(conversationsApi.chat).mockResolvedValue(reply())
+    wrapper = mount(ConversationsView)
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === '重试这条消息')!.trigger('click')
+    await flushPromises()
+    expect(conversationsApi.chat).toHaveBeenCalledWith('one', body)
+    expect(wrapper.text()).not.toContain('重试这条消息')
+    expect(wrapper.text().match(/帮我写文章/g)).toHaveLength(1)
+  })
+  it('drops an assistant reply arriving after identity expiry', async () => {
+    let resolve!: (value: ReturnType<typeof reply>) => void
+    vi.mocked(conversationsApi.chat).mockImplementation(() => new Promise((done) => { resolve = done }))
+    wrapper = mount(ConversationsView)
+    await flushPromises()
+    await wrapper.get('textarea').setValue('帮我写文章')
+    await wrapper.get('form').trigger('submit')
+    auth.invalidate()
+    resolve(reply())
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('这是文章正文')
+    expect(wrapper.find('textarea').exists()).toBe(false)
   })
 })

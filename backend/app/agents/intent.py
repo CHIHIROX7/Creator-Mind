@@ -121,6 +121,8 @@ def classify_intent_candidate(
             {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
         ],
     }
+    if httpx.URL(settings.llm_base_url).host == "api.deepseek.com":
+        request_data["thinking"] = {"type": "disabled"}
     endpoint = f"{settings.llm_base_url.rstrip('/')}/chat/completions"
     owns_client = client is None
     http_client = client or httpx.Client(timeout=30)

@@ -13,6 +13,45 @@ export interface Message {
   role: 'user' | 'assistant' | 'system'
   content: string
   created_at: string
+  request_id?: string | null
+  workflow_result?: ChatWorkflow | null
+}
+
+export interface ChatRequest {
+  request_id: string
+  content: string
+  mode: 'auto' | 'chat' | 'create_content' | 'retrieve_material' | 'fact_check'
+  use_sources: boolean
+  source_ids: string[] | null
+  search_mode: 'keyword' | 'semantic'
+}
+
+export interface ChatEvidence {
+  evidence_id: string; source_id: string; chunk_id: string; title: string; excerpt: string
+  page_number?: number | null; section?: string | null; start_offset: number; end_offset: number
+  origin?: 'document' | 'image_analysis'
+}
+type VerificationStatus = 'verified' | 'partial' | 'not_verified'
+export interface ChatWorkflow {
+  status?: string
+  intent?: string
+  draft?: string
+  intent_slots?: { topic?: string }
+  request?: ChatRequest
+  error_message?: string | null
+  retrieved_sources?: ChatEvidence[]
+  result?: {
+    sources?: ChatEvidence[]
+    verification?: { status: VerificationStatus; verification_notes: {
+      claim?: string; status: VerificationStatus; evidence_ids?: string[]; message: string
+    }[] }
+  }
+}
+export interface ChatReply {
+  user_message: Message
+  assistant_message: Message | null
+  status: 'completed' | 'needs_clarification' | 'failed'
+  error_message?: string | null
 }
 
 export interface ConversationSummary {
@@ -55,6 +94,9 @@ function http<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const conversationsApi = {
+  chat: (id: string, body: ChatRequest) => http<ChatReply>(`/conversations/${id}/chat`, {
+    method: 'POST', body: JSON.stringify(body),
+  }),
   list: () => http<Conversation[]>('/conversations'),
   create: (title = '新对话') => http<Conversation>('/conversations', {
     method: 'POST',
@@ -72,6 +114,7 @@ export const conversationsApi = {
   }),
   memory: (id: string) => http<ConversationMemory>(`/conversations/${id}/memory`),
   clearMemory: (id: string) => http<void>(`/conversations/${id}/memory`, { method: 'DELETE' }),
+  clearLongTermMemory: () => http<void>('/conversations/memory/long-term', { method: 'DELETE' }),
   deleteLongTermMemory: (id: string, memoryId: string) => http<void>(
     `/conversations/${id}/memory/long-term/${memoryId}`,
     { method: 'DELETE' },

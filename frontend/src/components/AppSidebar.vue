@@ -12,10 +12,11 @@ defineEmits<{
 const route = useRoute()
 
 const navItems = [
-  { name: 'dashboard', label: '创作工作台', icon: '创', hint: '概览与流程' },
-  { name: 'library', label: '作品与素材库', icon: '库', hint: '导入与检索' },
-  { name: 'creation', label: '多 Agent 创作', icon: '协', hint: '检索、写作、核查' },
-  { name: 'conversations', label: '多对话与消息', icon: '聊', hint: '会话与历史记录' },
+  { name: 'dashboard', label: '工作台', icon: '创' },
+  { name: 'creation', label: '文章创作', icon: '写' },
+  { name: 'works', label: '我的作品', icon: '作' },
+  { name: 'library', label: '素材库', icon: '库' },
+  { name: 'conversations', label: '创作助手', icon: '聊' },
 ]
 </script>
 
@@ -25,14 +26,16 @@ const navItems = [
     :class="open ? 'translate-x-0' : '-translate-x-full'"
   >
     <div class="flex h-20 items-center gap-3 border-b border-white/10 px-6">
-      <div class="grid h-10 w-10 place-items-center rounded-xl bg-brand-400 text-base font-bold text-ink-950">
-        CM
+      <div class="grid h-11 w-11 place-items-center rounded-2xl bg-brand-300 text-ink-950 shadow-[0_8px_24px_-12px_rgba(125,203,183,0.75)]">
+        <svg aria-hidden="true" viewBox="0 0 32 32" class="h-7 w-7" fill="none">
+          <path d="M8 5.5h10l6 6V26H8V5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+          <path d="M18 5.5v6h6M12 16h8M12 20h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          <path d="m24.5 16 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" fill="currentColor" />
+        </svg>
       </div>
       <div>
-        <p class="text-base font-semibold tracking-wide">CreatorMind</p>
-        <p class="mt-0.5 text-[11px] uppercase tracking-[0.18em] text-white/45">
-          Trusted creation
-        </p>
+        <p class="text-base font-semibold tracking-tight">CreatorMind</p>
+        <p class="text-xs text-white/50">灵感有迹，创作有据</p>
       </div>
     </div>
 
@@ -65,29 +68,10 @@ const navItems = [
           </span>
           <span class="min-w-0">
             <span class="block text-sm font-medium">{{ item.label }}</span>
-            <span
-              class="mt-0.5 block text-[11px]"
-              :class="route.name === item.name ? 'text-ink-500' : 'text-white/35'"
-            >
-              {{ item.hint }}
-            </span>
           </span>
         </RouterLink>
       </nav>
 
-      <div class="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-medium text-white/80">MVP 流程</span>
-          <span class="rounded-full bg-brand-400/15 px-2 py-0.5 text-[10px] text-brand-300">
-            骨架
-          </span>
-        </div>
-        <div class="mt-3 space-y-2 text-[11px] text-white/45">
-          <p>01 · Research 资料检索</p>
-          <p>02 · Writer 内容撰写</p>
-          <p>03 · Verification 事实核查</p>
-        </div>
-      </div>
     </div>
 
     <div class="border-t border-white/10 p-4">
@@ -98,10 +82,10 @@ const navItems = [
       >
         <span class="grid h-9 w-9 place-items-center rounded-lg bg-white/10 text-sm">设</span>
         <span>
-          <span class="block text-sm font-medium">系统设置</span>
-          <span class="mt-0.5 block text-[11px] text-white/35">模型与连接配置</span>
+          <span class="block text-sm font-medium">账号设置</span>
         </span>
       </RouterLink>
+      <p class="mt-3 px-3 text-xs text-white/35">Research · Write · Verify</p>
     </div>
   </aside>
 </template>

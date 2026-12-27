@@ -52,8 +52,7 @@ const colors = { verified: 'text-emerald-800', partial: 'text-amber-800', not_ve
       <blockquote class="my-2 whitespace-pre-wrap break-words">{{ item.excerpt }}</blockquote>
       <details class="break-all text-xs text-slate-500">
         <summary class="cursor-pointer">原文定位 · 字符 {{ item.start_offset }}–{{ item.end_offset }}</summary>
-        <p>素材 ID {{ item.source_id }}</p>
-        <p>片段 ID {{ item.chunk_id }}</p>
+        <p>{{ item.title }}，字符位置 {{ item.start_offset }}–{{ item.end_offset }}</p>
       </details>
     </article>
   </section>

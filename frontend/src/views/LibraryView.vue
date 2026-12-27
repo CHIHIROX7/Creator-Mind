@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 
 import { api, type Source } from '../api/client'
 import ResearchPanel from '../components/ResearchPanel.vue'
+import SourcePreview from '../components/SourcePreview.vue'
 
 const pageSize = 20
 const maxFileSize = 20 * 1024 * 1024
@@ -17,6 +18,8 @@ const uploading = ref(false)
 const listError = ref('')
 const uploadError = ref('')
 const uploadMessage = ref('')
+const previewSource = ref<Source>()
+const deletingId = ref('')
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const sizeFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
 
@@ -80,6 +83,33 @@ async function upload() {
   }
 }
 
+async function removeSource(source: Source) {
+  if (deletingId.value || !window.confirm(`确定删除素材“${source.filename}”及其索引吗？`)) return
+  deletingId.value = source.id
+  listError.value = ''
+  try {
+    await api.deleteSource(source.id)
+    await loadSources(page.value)
+  } catch (error) {
+    listError.value = error instanceof Error ? error.message : '素材删除失败，请重试。'
+  } finally {
+    deletingId.value = ''
+  }
+}
+
+async function reprocess(source: Source) {
+  if (deletingId.value) return
+  deletingId.value = source.id
+  listError.value = ''
+  try {
+    if (source.status === 'failed') await api.retrySource(source.id)
+    else await api.reindexSource(source.id)
+    await loadSources(page.value)
+  } catch (error) {
+    listError.value = error instanceof Error ? error.message : '素材处理无法启动，请重试。'
+  } finally { deletingId.value = '' }
+}
+
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${sizeFormat.format(bytes / 1024)} KiB`
@@ -119,7 +149,13 @@ onMounted(() => loadSources())
             </thead>
             <tbody class="divide-y divide-ink-100 text-sm text-ink-700">
               <tr v-for="source in sources" :key="source.id">
-                <td class="max-w-64 break-all px-5 py-3 font-medium">{{ source.filename }}</td>
+                <td class="max-w-64 break-all px-5 py-3 font-medium">
+                  <button type="button" class="text-left text-brand-700 underline-offset-4 hover:underline" :aria-label="'查看 ' + source.filename" @click="previewSource = source">{{ source.filename }}</button>
+                  <p class="mt-1 text-xs font-normal text-ink-400">点击查看全文或下载</p>
+                  <RouterLink v-if="source.status === 'ready' && source.kind === 'fact'" :to="{ name: 'conversations', query: { source: source.id } }" class="mt-2 inline-block text-xs font-normal text-brand-700 hover:underline">围绕这份素材聊一聊 →</RouterLink>
+                  <button type="button" class="ml-3 text-xs font-normal text-rose-700 hover:underline" :disabled="deletingId === source.id || uploading" @click="removeSource(source)">{{ deletingId === source.id ? '正在删除…' : '删除素材' }}</button>
+                  <button v-if="source.status === 'failed' || source.status === 'ready'" type="button" class="ml-3 text-xs font-normal text-ink-600 hover:underline" :disabled="deletingId === source.id || uploading" @click="reprocess(source)">{{ deletingId === source.id ? '正在提交…' : source.status === 'failed' ? '重试处理' : '重新建立索引' }}</button>
+                </td>
                 <td class="whitespace-nowrap px-5 py-3">{{ formatSize(source.size_bytes) }}</td>
                 <td class="whitespace-nowrap px-5 py-3"><span :title="source.error ?? undefined">{{ formatStatus(source.status) }}</span></td>
                 <td class="px-5 py-3">
@@ -166,5 +202,6 @@ onMounted(() => loadSources())
         <p v-if="uploadMessage" role="status" class="break-all text-sm text-brand-700">{{ uploadMessage }}</p>
       </form>
     </section>
+    <SourcePreview v-if="previewSource" :key="previewSource.id" :source="previewSource" @close="previewSource = undefined" />
   </div>
 </template>

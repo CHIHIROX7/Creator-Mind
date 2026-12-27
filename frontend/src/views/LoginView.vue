@@ -81,9 +81,8 @@ onBeforeUnmount(() => { mounted = false; password.value = ''; if (timer) clearTi
       <button v-if="auth.status === 'logoutUncertain'" type="button" class="btn-primary mt-5 w-full" @click="auth.logout">重试退出</button>
       <p v-if="auth.status === 'loggingOut'" class="mt-5 text-sm text-ink-500">正在确认服务端退出…</p>
       <div class="mt-7 border-t border-ink-100 pt-5 text-xs leading-6 text-ink-500">
-        <p>首次使用需由本机维护者 ruoxili 创建账号；已有账号请直接登录。</p>
-        <p>忘记密码请在本机使用 <code>python -m app.cli.auth reset-password --username &lt;用户名&gt;</code>。</p>
-        <p class="mt-2">未提交草稿仅存在当前页面内存；刷新、关页会丢失，主动退出会立即清除。</p>
+        <p>首次使用或忘记密码，请联系账号维护人员。</p>
+        <p class="mt-2">草稿请及时复制保存，刷新页面或退出后会清除。</p>
       </div>
     </section>
   </main>

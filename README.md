@@ -1,212 +1,169 @@
-# CreatorMind
+# 意图识别与 Workflow
 
-CreatorMind 是面向科技、教育、科普类知识创作者的**个性化可信多智能体创作平台**。系统基于用户授权的历史作品与知识素材，协助完成资料检索、图文写作、事实核查和编辑优化，并确保最终内容由用户审核。
+本文说明已经实现的意图识别、工具契约、Workflow 及 C 模块的 API 和创作页面接入。当前创作流程复用 A 模块的 Research、Verification 和 B 模块的 Writer，顺序执行后返回草稿、完整证据和核查结果。
 
-当前仓库是 **v0.1 工程骨架**，重点完成前后端基础架构、开发环境和后续功能扩展边界。
+## 当前实现
 
-## 当前能力
-
-- Vue 3 + TypeScript 前端应用外壳
-- 创作工作台、作品与素材库、多 Agent 创作、多对话、个性化记忆、系统设置六个业务页面及独立登录页
-- Tiptap 富文本编辑器
-- 路由、Pinia 状态管理与后端健康检查
-- FastAPI 应用、配置管理、CORS 与版本化 API
-- PostgreSQL / Redis 就绪检查
-- Celery Worker 与 LangGraph 三阶段流程占位
-- Alembic 数据库迁移与 pgvector 扩展
-- RAG 后端：文档与图片上传、异步索引、上下文检索、引用回查和删除接口
-- Docker Compose 本地基础设施，以及可选的完整容器开发环境
-- 素材库支持导入 PDF、Markdown、TXT、PNG、JPEG 和 WebP，原文件保存在 MinIO，来源和文件信息保存在 PostgreSQL
-- 本机单账号认证：登录、退出、修改密码、本机初始化与重置
-- 会话与消息持久化，素材和会话均按用户隔离
-
-> 首期支持本机单账号使用。素材上传、异步索引与 RAG 检索已接入认证和素材库；图片视觉解析、Embedding 与创作模型服务需按环境配置。使用方式见 [RAG 模块实施说明](docs/RAG模块实施说明.md)。
-
-## 技术栈
-
-| 层级 | 技术 |
+| 文件 | 已实现内容 |
 |---|---|
-| 前端 | Vue 3、TypeScript、Vite、Vue Router、Pinia、Tailwind CSS、Tiptap |
-| 后端 | Python 3.12+、FastAPI、Pydantic v2、SQLAlchemy 2、Alembic |
-| 数据 | PostgreSQL 16、pgvector、Redis |
-| 异步与 Agent | Celery、LangGraph、OpenAI-compatible 模型接口 |
-| 存储 | S3 兼容对象存储（开发环境使用 MinIO） |
-| 工程 | Docker Compose、pytest、Vitest、Ruff |
+| `intent.py` | 调用 OpenAI-compatible Chat Completions；校验模型返回的意图、置信度和槽位；识别低置信度、缺少主题等需要澄清的请求 |
+| `tools.py` | 定义五种工具的 Pydantic 输入/输出 Schema；只允许调用注册表中的工具，并在调用前后校验数据 |
+| `state.py` | 定义意图、槽位、流程步骤、检索来源、草稿、核查结果和错误状态 |
+| `workflow.py` | 按已识别的意图确定性路由；处理澄清、工具缺失、工具契约错误及执行失败 |
+| `research.py` | A 模块提供的检索、基础核查及同步 Workflow 工具适配器 |
+| `writer.py` | B 模块提供的文章生成与引用编号检查 |
+| `../api/routes/workflow.py` | C 模块创作 API，校验请求、绑定认证用户与素材范围、组织工具并映射流程响应 |
+| `frontend/src/views/CreationView.vue` | 创作按钮、素材选择、正文编辑、核查展示、复制和下载文章 |
 
-## 目录结构
+创作请求由 FastAPI 调用同步 Workflow。Celery 负责素材索引，创作流程当前在请求内完成。现已接入认证对话 API：一般对话、资料检索、文章生成、事实核查及当前会话草稿修改复用既有 Workflow 和工具。助手回复、证据、核查结果和请求幂等标识写入消息记录。
+
+## C 模块创作入口
+
+`POST /api/v1/workflow/create` 要求登录和 CSRF 令牌。请求沿用 Writer 的写作字段，并增加素材范围和检索方式。
+
+```json
+{
+  "topic": "青禾图书馆",
+  "format": "科普文章",
+  "audience": "小学生",
+  "length": 200,
+  "use_sources": true,
+  "source_ids": null,
+  "mode": "semantic"
+}
+```
+
+`mode` 默认为 `keyword`，也支持 `semantic`。启用检索后，`source_ids=null` 表示本人全部已就绪事实素材，空数组表示不选素材。所有素材读取均按认证用户限定范围。
+
+创作表单已经明确意图和槽位，API 将它们构造成 `create_content`，复用 `execute_workflow()` 固定创作路径。自由文本分类器继续提供六类意图识别。当前创作页面使用该结构化入口。
+
+响应包含 `status`、`current_step`、`draft`、`sources`、`verification` 和 `error_message`。正常执行为 `completed`，业务失败为 `failed`，两者均返回 HTTP 200；认证和输入校验沿用 HTTP 错误状态。无来源时返回 `not_verified`，核查步骤失败时保留已生成草稿并标记待人工复核。
+
+页面复用 `ResearchResults` 展示来源、证据定位及核查状态，生成后直接将纯文本草稿写入 Tiptap，支持编辑、复制和 TXT 下载。核查结果对应生成时的草稿快照。接口详细字段和验收步骤见 [Workflow 接入说明](Workflow接入说明.md)。
+
+## 意图识别
+
+调用 `classify_intent(user_input, context=None)`，返回 `IntentResult`：
+
+| 意图 | 用途 | 必要槽位 |
+|---|---|---|
+| `create_content` | 创建内容 | `topic` |
+| `retrieve_material` | 搜索素材 | 可选 `query`；缺省时使用原始输入 |
+| `revise_draft` | 修改已有草稿 | `draft_id`、`instruction` |
+| `fact_check` | 核查文本/主张 | `text` |
+| `chat` | 一般对话或创作咨询 | 无 |
+| `clarify` | 意图不明或置信度过低 | `clarification_question` |
+
+可抽取槽位还有 `format`、`audience`、`length` 和 `source_ids`。未明确提供的槽位不应由模型猜测。置信度阈值在 `intent.py` 中设为 `0.65`，这是尚未用真实请求校准的临时值。
+
+模型配置来自 `app.core.config.settings`：
+
+- `CREATORMIND_LLM_BASE_URL`：OpenAI-compatible API base URL；代码会追加 `/chat/completions`。
+- `CREATORMIND_LLM_MODEL`：模型名。
+- `CREATORMIND_LLM_API_KEY`：API Key；支持不需要 Key 的本地服务。
+
+模型需要返回符合 `IntentResult` 的 JSON。请求失败或输出不符合 Schema 时，分类器抛出 `IntentClassificationError`；`execute_workflow()` 会把它转换为 `failed` 状态。
+
+## Workflow 路由
 
 ```text
-CreatorMind/
-├─ backend/
-│  ├─ app/
-│  │  ├─ agents/       # LangGraph 状态与工作流
-│  │  ├─ api/          # FastAPI 路由
-│  │  ├─ core/         # 配置等跨模块能力
-│  │  ├─ db/           # SQLAlchemy 会话与 Base
-│  │  ├─ models/       # ORM 模型（待扩展）
-│  │  ├─ schemas/      # Pydantic Schema
-│  │  └─ workers/      # Celery 应用与任务
-│  ├─ alembic/         # 数据库迁移
-│  └─ tests/
-├─ frontend/
-│  ├─ src/
-│  │  ├─ api/          # 前端 API 客户端
-│  │  ├─ components/   # 公共组件
-│  │  ├─ layouts/      # 应用布局
-│  │  ├─ router/       # Vue Router
-│  │  ├─ stores/       # Pinia
-│  │  └─ views/        # 页面
-│  └─ ...
-├─ docs/
-│  └─ architecture.md
-├─ scripts/
-├─ compose.yaml
-└─ .env.example
+create_content     → search_materials → write_draft → verify_draft
+retrieve_material  → search_materials
+revise_draft       → revise_draft → search_materials → verify_draft
+fact_check         → search_materials → verify_draft
+chat               → respond_chat
+clarify            → 返回澄清问题，不调用工具
 ```
 
-## 快速启动
+模型只产出受 Schema 约束的意图与槽位；工具选择由 Python 路由固定决定，不接受模型生成的函数名或代码。检索无来源时，创作/核查流程会返回 `not_verified` 说明，不会调用核查工具并声称已完成核查。
 
-当前推荐采用**Docker 运行基础设施、前后端在本机运行**的方式。这样既能保持 PostgreSQL、Redis、MinIO 环境一致，也能保留前后端热更新效率。
+`execute_workflow()` 返回 `CreationState`，主要状态如下：
 
-### 1. 启动基础设施
+| `status` | 含义 |
+|---|---|
+| `completed` | 路由已执行完；需结合 `result.verification.status` 判断内容是否核查通过 |
+| `needs_clarification` | 必要信息不足或分类器无法确定意图 |
+| `unsupported` | 对应工具尚未注册 |
+| `failed` | 模型、工具执行或工具契约发生错误 |
 
-需要 Docker Desktop：
+## 工具接入契约
+
+API/任务调用方建立工具实现，并传入 `tools` 注册表。每个执行器的签名为：
+
+```python
+def executor(arguments: dict, execution_context: Mapping[str, Any]) -> dict:
+    ...
+```
+
+`arguments` 会先经对应 Pydantic 输入 Schema 校验，再传给执行器；返回的 `dict` 也会按输出 Schema 校验。`execution_context` 是调用方提供的可信上下文，可包含 `user_id`、`conversation_id`、`task_id`。工具需使用可信 `user_id` 校验素材或草稿权限，不要从用户输入或模型槽位中取身份信息。
+
+| 工具 | 输入字段 | 必须返回 |
+|---|---|---|
+| `search_materials` | `query`、`source_ids`（默认空数组）、`limit`（默认 5） | `status` 为 `ok` 或 `no_results`，以及 `sources`；`ok` 必须有来源，`no_results` 必须为空 |
+| `write_draft` | `topic`、`format`、`audience`、`length`、`sources` | 非空 `draft` |
+| `verify_draft` | `text`、`sources` | `status` 为 `verified`、`partial` 或 `not_verified`，以及 `verification_notes` |
+| `revise_draft` | `draft_id`、`instruction` | 非空 `draft` |
+| `respond_chat` | `message` | 非空 `message` |
+
+## 调用示例
+
+异步 API 中可按以下方式注册已实现的 A、B 工具，保留 Research 的完整来源列表和顺序。
+
+```python
+from functools import partial
+
+from anyio import to_thread
+
+from app.agents.research import research_tools
+from app.agents.workflow import execute_workflow
+from app.agents.writer import write_draft
+
+# db、user_id 和 selected_ids 由认证后的异步调用方提供。
+tools = {
+    **research_tools(db, user_id, source_ids=selected_ids, mode="keyword"),
+    "write_draft": write_draft,
+}
+state = await to_thread.run_sync(partial(
+    execute_workflow,
+    "写一篇青禾图书馆的介绍",
+    tools=tools,
+    execution_context={"user_id": str(user_id)},
+))
+```
+
+当前 `execute_workflow()` 为同步函数。接入时由 API/任务模块负责调用它，并将返回的 `CreationState` 映射到自己的响应或任务状态接口。对话模块可将有限历史作为 `context` 传给分类器；会话历史的读取和保存由对话模块负责。
+
+## 意图评测与阈值扫描
+
+`backend/tests/data/intent_eval.jsonl` 包含 30 条手工标注的中文样例，每种意图各 5 条。它用于初步比较分类路由、澄清率和槽位抽取表现，不代表已经校准完成的通用基准。
+
+在 `backend` 目录配置好 `CREATORMIND_LLM_BASE_URL`、`CREATORMIND_LLM_MODEL` 和可选的 `CREATORMIND_LLM_API_KEY` 后运行：
 
 ```powershell
-Copy-Item .env.example .env
-docker compose up -d
+python -m app.agents.evaluation
 ```
 
-该命令默认只启动：
+命令对每条样例调用一次模型，再在本地扫描 `0.00` 到 `1.00` 的置信度阈值，并输出准确率、Macro-F1、澄清率和已标注槽位精确匹配率。可用 `--thresholds 0.50,0.60,0.65,0.70` 指定候选阈值。阈值建议依据 Macro-F1 选择，平分时优先靠近当前值 `0.65`；脚本只给建议，不自动修改生产配置。每次评测会发起 30 次模型请求，阈值扫描不会重复调用模型。
 
-- PostgreSQL + pgvector：`localhost:5433`
-- Redis：`localhost:6382`
-- MinIO API：`localhost:19000`
-- MinIO Console：`localhost:19001`
+## 已验证的模型与测试
 
-### 2. 启动后端
+本地联调使用 DeepSeek `deepseek-flash` 生成文章，Ollama `qwen3-embedding:0.6b` 提供 768 维向量。模型地址和密钥由本地 `backend/.env` 配置，服务配置示例见[根目录 README](../README.md)。
 
-```powershell
-.\scripts\setup.ps1
-Set-Location backend
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m app.cli.auth init-user --username creator
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --no-proxy-headers
-```
+- 后端 196 项测试通过，含新 Workflow API 的顺序执行、异常、CSRF 和素材隔离测试。
+- 前端 90 项测试通过，含素材范围传参、证据展示、草稿导入、失败恢复和鉴权过期测试。
+- Ruff、TypeScript 检查和前端生产构建通过。
+- 真实 API 联调已完成演示素材上传、异步索引、语义检索和带引用草稿生成。
+- Edge 浏览器已通过创作链路自动化验收，含真实模型生成、证据展示、直接编辑与复制下载和错误恢复，见 [浏览器验收记录](C模块浏览器验收.md)。六类意图的真实模型阈值评测留待后续完成。
 
-初始化命令通过隐藏输入读取并确认密码，不接受明文密码参数；已有账号时拒绝再次初始化。用户名为 3–32 位 ASCII 字母、数字、下划线或连字符，密码为 15–128 个字符。
+Verification 当前使用基础文本匹配规则，最多检查 10 条重点表述。`completed` 表示流程执行完毕，内容核查结果以 `verification.status` 为准，发布前需人工审核。
 
-`setup.ps1` 保留已有配置，在 `backend/.env` 缺少认证密钥时生成随机密钥，不显示其内容；该文件不能提交或复制到前端。迁移若发现旧版无所有者会话会明确拒绝，不自动清空或认领数据。
+## 对话页面联动
 
-忘记密码时，在 `backend` 目录通过本机维护命令重置，重置会撤销全部登录：
+导航“创作助手”连接真实模型和现有 Workflow。用户可选择自动识别、普通交流、资料检索、生成文章或事实核查，也可限定素材范围。回复支持复制；证据可展开并预览原文件；文章草稿可导入创作编辑器；素材库可开启指定素材对话。接口为 `POST /api/v1/conversations/{id}/chat`，支持请求幂等重试并按用户隔离。
 
-```powershell
-.\.venv\Scripts\python.exe -m app.cli.auth reset-password --username creator
-```
+自动测试：后端 205 项、前端 94 项通过，Ruff 与生产构建通过。真实浏览器验证普通对话、多轮上下文、素材检索/全文预览、资料到写作和编辑器导入。草稿修改的意图分类仍偶发失败，用户可重试，稳定性需继续改进。
 
-登录使用服务端 8 小时绝对有效期会话，退出当前会话，改密后其他登录失效。浏览器统一访问 `http://localhost:5173`；不要混用 `127.0.0.1` 期待共享 Cookie。首期草稿仅在内存中，同账号认证过期后可恢复，主动退出清空，刷新或关闭页面后不恢复。
 
-### 3. 启动前端
+## 前端功能入口补全
 
-在新终端中执行：
-
-```powershell
-Set-Location frontend
-npm install
-npm run dev
-```
-
-访问：
-
-- 前端：<http://localhost:5173>
-- API 文档：<http://localhost:8000/docs>
-- 健康检查：<http://localhost:8000/api/v1/health>
-- 就绪检查：<http://localhost:8000/api/v1/health/ready>
-- MinIO Console：<http://localhost:19001>
-
-停止基础设施：
-
-```powershell
-docker compose down
-```
-
-### 可选：完整 Docker 环境
-
-前后端和 Celery Worker 已放入 `full` profile，只在明确需要容器化联调或部署预演时启用。先执行 `setup.ps1` 准备 `backend/.env` 中的认证密钥；此模式仍然只向本机发布端口，不是生产模板：
-
-```powershell
-docker compose --profile full up --build
-```
-
-新数据库首次启动后，在另一个终端创建唯一账号（已初始化则不重复执行）：
-
-```powershell
-docker compose --profile full exec backend python -m app.cli.auth init-user --username creator
-```
-
-该方式会同时以容器运行前端、后端和 Worker。停止全部服务：
-
-```powershell
-docker compose --profile full down
-```
-
-也可以执行初始化脚本安装本地依赖：
-
-```powershell
-.\scripts\setup.ps1
-```
-## 质量检查
-
-```powershell
-Set-Location backend
-.\.venv\Scripts\python.exe -m ruff check .
-.\.venv\Scripts\python.exe -m pytest
-
-Set-Location ..\frontend
-npm run typecheck
-npm test
-npm run build
-```
-
-或执行：
-
-```powershell
-.\scripts\check.ps1
-```
-
-认证集成测试需要显式设置 `CREATORMIND_TEST_DATABASE_URL`（`postgresql+asyncpg://`）与 `CREATORMIND_TEST_REDIS_URL`，不从实际业务配置隐式取地址。测试只在随机隔离 schema 和专用 Redis 键中读写并清理自己的资源；未配置时会明确跳过相关集成项，不等于集成验收通过。应使用授权的测试实例，数据库账号需具备创建 schema 权限。
-
-## 环境变量
-
-根目录 `.env` 用于 Docker Compose；`backend/.env` 用于本地运行 FastAPI。后端的应用配置统一使用 `CREATORMIND_` 前缀，避免与系统环境变量冲突。
-
-关键配置包括：
-
-- `CREATORMIND_DATABASE_URL`
-- `CREATORMIND_AUTH_SECRET_KEY`（必须为随机服务端密钥，无默认值）
-- `CREATORMIND_AUTH_TRUSTED_ORIGINS`（与 CORS 来源一致）
-- `CREATORMIND_AUTH_TRUSTED_HOSTS`
-- `CREATORMIND_AUTH_SESSION_TTL_SECONDS`
-- `CREATORMIND_REDIS_URL`
-- `CREATORMIND_CELERY_BROKER_URL`
-- `CREATORMIND_CELERY_RESULT_BACKEND`
-- `CREATORMIND_S3_ENDPOINT_URL`
-- `CREATORMIND_LLM_BASE_URL`
-- `CREATORMIND_LLM_MODEL`
-- `CREATORMIND_LLM_API_KEY`
-- `CREATORMIND_EMBEDDING_BASE_URL`
-- `CREATORMIND_EMBEDDING_MODEL`
-- `CREATORMIND_VISION_BASE_URL`
-- `CREATORMIND_VISION_MODEL`
-- `CREATORMIND_SOURCE_MAX_BYTES`（默认 20 MiB）
-
-## 下一阶段
-
-1. 公网认证与运行安全演进（当前仅本机单账号闭环）
-2. 创建创作任务 API，并联调检索、写作、核查与引用回查流程
-3. 接入真实 LLM 与模型服务，验证 RAG 端到端效果
-4. 事实主张结构化、证据关联与冲突提示
-5. 草稿版本、审核反馈和导出
-6. 个性化记忆的确认、编辑与删除流程
-
-更多设计说明见 [docs/architecture.md](docs/architecture.md)。
+“我的作品”通过 `/api/v1/works` 提供当前用户的文章列表、保存、更新和删除；文章正文写入 PostgreSQL，按用户 ID 隔离。文章创作页从作品重新打开后保存为更新。素材库提供全文查看/下载、删除，以及失败重试和重新建立索引。创作助手的“管理记忆”可查看会话摘要和长期记忆，删除单条记忆、清空长期记忆或清除当前会话摘要。

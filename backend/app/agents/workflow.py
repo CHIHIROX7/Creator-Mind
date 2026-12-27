@@ -10,6 +10,7 @@ from app.agents.tools import (
     WorkflowToolUnavailable,
     invoke_tool,
 )
+from app.services.llm import ModelError
 
 logger = logging.getLogger(__name__)
 
@@ -271,6 +272,14 @@ def execute_workflow(
             return state
 
         state.update(status="unsupported", current_step="route")
+        return state
+    except ModelError as exc:
+        # ModelError contains a display-safe message from the shared model service or Writer.
+        state.update(
+            status="failed",
+            error_code="model_error",
+            error_message=str(exc),
+        )
         return state
     except WorkflowToolUnavailable as exc:
         state.update(

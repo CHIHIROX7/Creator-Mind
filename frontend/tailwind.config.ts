@@ -34,6 +34,7 @@ export default {
       fontFamily: {
         sans: [
           'Inter',
+          'MiSans',
           'PingFang SC',
           'Microsoft YaHei',
           'Noto Sans SC',
@@ -42,8 +43,8 @@ export default {
         ],
       },
       boxShadow: {
-        panel: '0 20px 60px -30px rgba(34, 38, 46, 0.35)',
-        float: '0 12px 35px -18px rgba(34, 38, 46, 0.25)',
+        panel: '0 12px 32px -24px rgba(34, 38, 46, 0.24)',
+        float: '0 12px 28px -18px rgba(34, 38, 46, 0.22)',
       },
     },
   },

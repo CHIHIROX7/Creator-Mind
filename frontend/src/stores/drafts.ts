@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import type { JSONContent } from '@tiptap/vue-3'
 
 interface ChatDraft { userId: string; conversationId: string; text: string }
-interface CreationDraft { userId: string; title: string; content: JSONContent }
+interface CreationDraft { userId: string; title: string; content: JSONContent; workId?: string }
 
 export const useDraftsStore = defineStore('drafts', () => {
   const chats = ref<ChatDraft[]>([])
@@ -24,8 +24,8 @@ export const useDraftsStore = defineStore('drafts', () => {
     chats.value = chats.value.filter((item) => item !== draft)
     return accessible ? draft?.text : undefined
   }
-  function saveCreation(userId: string, title: string, content: JSONContent) {
-    creation.value = { userId, title, content: JSON.parse(JSON.stringify(content)) as JSONContent }
+  function saveCreation(userId: string, title: string, content: JSONContent, workId?: string) {
+    creation.value = { userId, title, content: JSON.parse(JSON.stringify(content)) as JSONContent, workId }
   }
   function takeCreation(userId: string) {
     const draft = creation.value

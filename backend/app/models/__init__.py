@@ -5,6 +5,7 @@ from app.models.conversation import Conversation, Message
 from app.models.conversation_memory import AgentMemory, ConversationSummary
 from app.models.source import Source, SourceChunk
 from app.models.user import User
+from app.models.work import Work
 
 __all__ = [
     "AgentMemory",
@@ -15,4 +16,5 @@ __all__ = [
     "Source",
     "SourceChunk",
     "User",
+    "Work",
 ]

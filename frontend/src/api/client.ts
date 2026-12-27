@@ -64,6 +64,7 @@ export interface RequestOptions {
   private?: boolean
   csrf?: boolean
   scoped?: boolean
+  responseType?: 'json' | 'blob'
 }
 
 export async function request<T>(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<T> {
@@ -84,7 +85,7 @@ export async function request<T>(path: string, init: RequestInit = {}, options: 
   try {
     if (isPrivate && provider?.allowed && !provider.allowed()) throw new StaleRequestError()
     const headers = new Headers(init.headers)
-    headers.set('Accept', 'application/json')
+    headers.set('Accept', options.responseType === 'blob' ? '*/*' : 'application/json')
     if (typeof init.body === 'string' && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json')
     }
@@ -108,7 +109,7 @@ export async function request<T>(path: string, init: RequestInit = {}, options: 
       throw error
     }
     if (response.status === 204) return undefined as T
-    const body = await response.json() as T
+    const body = (options.responseType === 'blob' ? await response.blob() : await response.json()) as T
     assertCurrent()
     return body
   } catch (error) {
@@ -125,10 +126,22 @@ export const api = {
   countSources: () => request<{ total: number }>('/sources/count', {}, { private: true }),
   listSources: (limit: number, offset: number) =>
     request<Source[]>(`/sources?limit=${limit}&offset=${offset}`, {}, { private: true }),
+  readSource: (id: string, signal?: AbortSignal) => request<Blob>(
+    `/sources/${encodeURIComponent(id)}/download`, { signal }, { private: true, responseType: 'blob' },
+  ),
   uploadSource: (file: File, sourceUrl: string) => {
     const body = new FormData()
     body.set('file', file)
     if (sourceUrl) body.set('source_url', sourceUrl)
     return request<Source>('/sources', { method: 'POST', body }, { private: true })
   },
+  deleteSource: (id: string) => request<void>(`/sources/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  }, { private: true }),
+  retrySource: (id: string) => request<Source>(`/sources/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+  }, { private: true }),
+  reindexSource: (id: string) => request<Source>(`/sources/${encodeURIComponent(id)}/reindex`, {
+    method: 'POST',
+  }, { private: true }),
 }

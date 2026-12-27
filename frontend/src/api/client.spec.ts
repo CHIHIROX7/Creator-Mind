@@ -79,6 +79,23 @@ describe('authenticated API client', () => {
     await expect(request('/conversations', { signal: controller.signal }, { private: true })).rejects.toMatchObject({ name: 'AbortError' })
     expect(fetcher).not.toHaveBeenCalled()
   })
+  it('reads authenticated original files as blobs', async () => {
+    const original = new Blob(['full text'])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, blob: async () => original }))
+    const blob = await api.readSource('source-id')
+    expect(blob).toBe(original)
+  })
+  it('rejects a blob that finishes reading after an identity change', async () => {
+    let finish!: (blob: Blob) => void
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200,
+      blob: () => new Promise<Blob>(resolve => { finish = resolve }),
+    }))
+    const promise = api.readSource('private')
+    await Promise.resolve()
+    epoch++
+    finish(new Blob(['private text']))
+    await expect(promise).rejects.toBeInstanceOf(StaleRequestError)
+  })
   it('forbids private requests while identity is unknown', async () => {
     registerAuthProvider({ epoch: () => epoch, csrf: async () => '', invalid, allowed: () => false })
     const fetcher = vi.fn()

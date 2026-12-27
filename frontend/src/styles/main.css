@@ -5,17 +5,67 @@
 @layer base {
   html {
     @apply antialiased;
+    font-family: Inter, MiSans, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     @apply m-0 bg-ink-50 text-ink-900;
+    min-width: 320px;
+    font-size: 16px;
+    line-height: 1.65;
+    letter-spacing: 0.005em;
   }
 
   button,
   a,
   input,
+  select,
   textarea {
     @apply outline-none;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  ::selection {
+    color: #183f38;
+    background: #d6efe8;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: pretty;
+    letter-spacing: -0.025em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 
   button:focus-visible,
@@ -27,24 +77,46 @@
 }
 
 @layer components {
+  .studio-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background-image: radial-gradient(ellipse at 78% 18%, rgba(125, 203, 183, 0.2), transparent 34%);
+  }
+
+  .studio-hero::after {
+    position: absolute;
+    z-index: -1;
+    top: -7rem;
+    right: 10%;
+    width: 18rem;
+    height: 28rem;
+    border: 1px solid rgba(35, 116, 98, 0.1);
+    border-radius: 1.25rem;
+    background: repeating-linear-gradient(to bottom, transparent 0 2.35rem, rgba(35, 116, 98, 0.055) 2.4rem 2.45rem);
+    content: '';
+    transform: rotate(12deg);
+    pointer-events: none;
+  }
+
   .panel {
-    @apply rounded-2xl border border-ink-200/80 bg-white shadow-panel;
+    @apply rounded-2xl border border-ink-200/70 bg-white shadow-panel;
   }
 
   .panel-heading {
-    @apply text-sm font-semibold text-ink-900;
+    @apply text-base font-semibold tracking-tight text-ink-950;
   }
 
   .panel-caption {
-    @apply mt-1 text-xs leading-5 text-ink-500;
+    @apply mt-1 text-sm leading-6 text-ink-500;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-semibold tracking-wide text-white transition duration-150 hover:bg-brand-800 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-ink-200 bg-white px-4 py-2.5 text-sm font-medium text-ink-700 transition hover:border-brand-300 hover:text-brand-700;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-ink-200 bg-white px-4 py-2.5 text-sm font-medium text-ink-700 transition duration-150 hover:border-brand-300 hover:bg-brand-50/60 hover:text-brand-800 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40;
   }
 
   .tag {
@@ -54,18 +126,46 @@
 
 .tiptap {
   min-height: 460px;
-  padding: 2rem;
+  padding: clamp(1.25rem, 3vw, 2.25rem);
   color: #353a45;
-  line-height: 1.9;
+  font-size: 1rem;
+  line-height: 1.85;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
 }
 
 .tiptap:focus {
   outline: none;
 }
 
+/* Small utility text was hard to scan on dense forms and the chat view. */
+.text-\[10px\] {
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.text-\[11px\] {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.text-xs {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.text-sm {
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.text-base {
+  font-size: 1.0625rem;
+}
+
 .tiptap h1 {
   margin: 0 0 1rem;
-  font-size: 2rem;
+  font-size: clamp(1.65rem, 3vw, 2rem);
   font-weight: 700;
   line-height: 1.25;
   color: #22262e;
