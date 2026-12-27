@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 
 import { api, type Source } from '../api/client'
+import ResearchPanel from '../components/ResearchPanel.vue'
 
 const pageSize = 20
 const maxFileSize = 20 * 1024 * 1024
@@ -95,6 +96,7 @@ onMounted(() => loadSources())
       <p class="mt-2 text-sm text-ink-500">上传你有权使用的文章和参考资料，并保留来源。</p>
     </div>
 
+    <ResearchPanel :materials="sources" />
     <section class="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_360px]">
       <article class="panel min-w-0 overflow-hidden">
         <div class="flex items-center justify-between gap-3 border-b border-ink-100 p-5">

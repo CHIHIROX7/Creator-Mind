@@ -227,3 +227,66 @@ async def test_public_writes_reject_spoofed_owner_and_message_roles(resource_dat
             response = await client.post(path + "/messages", json={"role": role, "content": "fake"})
             assert response.status_code == 422
         assert (await client.get(path + "/messages")).json() == []
+
+
+async def test_research_only_returns_selected_owned_evidence(resource_database):
+    from app.agents.research import research, verify_draft
+    from app.models.source import Source, SourceChunk
+    from app.schemas.source import SearchRequest
+
+    owner, token = await seed_user(resource_database, "researcher")
+    other, other_token = await seed_user(resource_database, "another")
+    fact = "青禾图书馆于2024年开放。"
+    async with resource_database() as db:
+        ids = []
+        for user in (owner, owner, other):
+            source = Source(
+                user_id=user.id,
+                title="年报",
+                filename="report.txt",
+                content_type="text/plain",
+                size_bytes=len(fact.encode()),
+                object_key=str(uuid4()),
+                status="ready",
+            )
+            db.add(source)
+            await db.flush()
+            ids.append(source.id)
+            db.add(
+                SourceChunk(
+                    source_id=source.id,
+                    user_id=user.id,
+                    ordinal=0,
+                    content=fact,
+                    page_number=3,
+                    start_offset=0,
+                    end_offset=len(fact),
+                    source_version=1,
+                    embedding_model="fixture",
+                    embedding=[0.1] * 768,
+                )
+            )
+        await db.flush()
+        request = SearchRequest(query="青禾图书馆", mode="keyword", source_ids=[ids[0], ids[2]])
+        result = await research(db, owner.id, request)
+        assert [row["source_id"] for row in result.sources] == [str(ids[0])]
+        assert result.sources[0]["page_number"] == 3
+        assert verify_draft(fact, result.sources).status == "verified"
+        for scope in ([], [ids[2]]):
+            request.source_ids = scope
+            assert (await research(db, owner.id, request)).status == "no_results"
+        await db.commit()
+
+    path = "/api/v1/sources/verify"
+    chunk = result.sources[0]["chunk_id"]
+    body = {"text": fact + "[1]", "chunk_ids": [chunk]}
+    async with client_for(token) as client:
+        response = await client.post(path, json=body)
+        assert response.status_code == 200
+        assert response.json()["status"] == "verified"
+        for extra in ({"excerpt": fact}, {"chunk_ids": [chunk, chunk]}, {"text": " "}):
+            assert (await client.post(path, json=body | extra)).status_code == 422
+        stale = body | {"chunk_ids": [str(uuid4()), chunk]}
+        assert (await client.post(path, json=stale)).status_code == 409
+    async with client_for(other_token) as client:
+        assert (await client.post(path, json=body)).status_code == 409
