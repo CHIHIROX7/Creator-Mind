@@ -402,3 +402,31 @@ async def test_queue_failure_and_stale_attempt(resource_database, monkeypatch):
         expired = (await client.get(url)).json()
         assert expired["status"] == "failed" and "超时" in expired["error_message"]
         assert expired["attempt"] == 2
+
+
+async def test_cancel_only_owned_queued_attempt(resource_database, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from app.api.routes import jobs
+    from app.services import creation_jobs
+
+    _, token = await seed_user(resource_database, "author")
+    _, other = await seed_user(resource_database, "visitor")
+    monkeypatch.setattr(jobs.create_article, "apply_async", Mock())
+    generate = AsyncMock()
+    monkeypatch.setattr(creation_jobs, "run_creation", generate)
+    path = "/api/v1/workflow/jobs"
+    async with client_for(token) as client, client_for(other) as stranger:
+        result = await client.post(
+            path, json={"topic": "撤销测试"}, headers={"Idempotency-Key": str(uuid4())}
+        )
+        job_id = result.json()["id"]
+        url = f"{path}/{job_id}/cancel?attempt="
+        assert (await stranger.post(url + "1")).status_code == 404
+        assert (await client.post(url + "2")).status_code == 409
+        for _ in range(2):
+            assert (await client.post(url + "1")).json()["status"] == "cancelled"
+        async with resource_database() as db:
+            await creation_jobs.execute_job(db, UUID(job_id), 1)
+        generate.assert_not_awaited()
+        assert (await client.get(path)).json()[0]["status"] == "cancelled"

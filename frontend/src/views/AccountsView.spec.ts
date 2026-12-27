@@ -44,3 +44,25 @@ it('restores tasks, retries a failed attempt and imports by ID', async () => {
   expect(view.text()).not.toContain('青禾')
   confirm.mockRestore()
 })
+
+it('cancels the displayed queued attempt', async () => {
+  const job = { id: 'xyz', topic: '阅读', attempt: 2, status: 'queued' }
+  vi.mocked(request).mockResolvedValueOnce([job]).mockResolvedValueOnce({})
+    .mockResolvedValueOnce([{ ...job, status: 'cancelled' }])
+  const view = mount(CreationJobs, { props: { signal: new AbortController().signal } })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    await view.get('button').trigger('click')
+    await flushPromises()
+    expect(view.get('article button').text()).toBe('取消排队')
+    await view.get('article button').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/workflow/jobs/xyz/cancel?attempt=2',
+      expect.objectContaining({ method: 'POST' }), { private: true })
+    expect(view.get('article').text()).toContain('已取消')
+    expect(view.find('article button').exists()).toBe(false)
+  } finally {
+    view.unmount()
+    confirm.mockRestore()
+  }
+})

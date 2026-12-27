@@ -9,7 +9,7 @@ interface Job {
 const props = defineProps<{ signal: AbortSignal }>()
 const emit = defineEmits<{ select: [id: string] }>()
 const steps: Record<string, string> = {
-  queued: '排队中', research: '检索资料', writer: '生成文章', verification: '核查引用',
+  cancelled: '已取消', queued: '排队中', research: '检索资料', writer: '生成文章', verification: '核查引用',
   failed: '失败', completed: '已完成',
 }
 const rows = ref<Job[]>([])
@@ -20,16 +20,18 @@ const page = ref(0)
 let timer: ReturnType<typeof setTimeout>
 let sequence = 0
 
-async function refresh(next = page.value, retry?: Job) {
+async function refresh(next = page.value, job?: Job) {
   if (props.signal.aborted) return
-  if (retry && !window.confirm('使用原参数重新生成这篇文章？')) return
+  const cancel = job?.status === 'queued'
+  if (job && !window.confirm(cancel ? '取消这项排队中的任务？' : '使用原参数重新生成这篇文章？')) return
   visible.value = loading.value = true
   error.value = ''
   clearTimeout(timer)
   const current = ++sequence
   try {
     const signal = props.signal
-    if (retry) await request('/workflow/jobs/' + retry.id + '/retry?attempt=' + retry.attempt,
+    const action = cancel ? 'cancel' : 'retry'
+    if (job) await request('/workflow/jobs/' + job.id + '/' + action + '?attempt=' + job.attempt,
       { method: 'POST', signal }, { private: true })
     const list = await request<Job[]>('/workflow/jobs?offset=' + next * 20, { signal }, { private: true })
     if (signal.aborted || current !== sequence) return
@@ -71,6 +73,7 @@ defineExpose({ refresh })
           <p v-if="job.error_message" class="text-rose-700">{{ job.error_message }}</p>
         </div>
         <span role="status">{{ steps[job.status] || steps[job.current_step] || '处理中' }}</span>
+        <button v-if="job.status === 'queued'" class="btn-secondary" :disabled="loading" @click="refresh(page, job)">取消排队</button>
         <button v-if="job.status === 'failed'" class="btn-secondary" :disabled="loading" @click="refresh(page, job)">重试</button>
         <button v-if="job.has_draft" class="btn-primary" @click="emit('select', job.id)">导入正文</button>
       </article>

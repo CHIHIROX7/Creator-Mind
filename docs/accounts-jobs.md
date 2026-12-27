@@ -23,6 +23,7 @@ python -m app.cli.auth init-user --username creator_admin
 | POST /workflow/jobs | 传入原 /workflow/create 表单和 Idempotency-Key 请求头（UUID）。返回 202 和 id。相同用户和键复用任务，参数不同返回 409 |
 | GET /workflow/jobs?offset=0 | 本人任务，按时间倒序每页 20 条。含 id、topic、status、current_step、attempt、has_draft、error_message |
 | GET /workflow/jobs/{id} | 额外返回已有 draft、sources、verification。核查失败时可能仍有草稿 |
+| POST /workflow/jobs/{id}/cancel?attempt=1 | 仅本人可取消当前排队任务。重复取消返回 cancelled，已开始或版本不符返回 409。Worker 收到已取消的消息会跳过执行 |
 | POST /workflow/jobs/{id}/retry?attempt=1 | 只允许当前失败版本重试，复用任务 ID 并递增 attempt。过期操作返回 409 |
 
 创作页使用 queued → running → completed 或 failed，显示 research、writer、verification。只传递任务 ID 和尝试次数给队列。旧同步接口保留给其他调用方。后台任务不自动创建作品。任务面板展开时轮询当前页，用户主动导入正文后保存。任务不会覆盖编辑中的作品。

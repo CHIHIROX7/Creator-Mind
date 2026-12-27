@@ -114,3 +114,15 @@ async def retry(job_id: UUID, attempt: int, identity: CurrentIdentity, db: DbSes
     job.status = job.current_step = "queued"
     job.result = job.error_message = None
     return await enqueue(db, job)
+
+
+@router.post("/{job_id}/cancel", dependencies=[CsrfProtected])
+async def cancel(job_id: UUID, attempt: int, identity: CurrentIdentity, db: DbSession) -> dict:
+    # The worker can claim only queued rows. Whichever side locks first wins.
+    job = await owned(db, identity.user.id, job_id, lock=True)
+    if job.attempt != attempt or job.status not in ("queued", "cancelled"):
+        raise ApiError(409, "JOB_CHANGED", "任务已开始或状态已更新，请刷新")
+    job.status = job.current_step = "cancelled"
+    result = output(job)
+    await db.commit()
+    return result
