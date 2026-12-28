@@ -4,6 +4,16 @@ export default {
   content: ['./index.html', './src/**/*.{vue,js,ts,jsx,tsx}'],
   theme: {
     extend: {
+      fontSize: {
+        xs: ['1.0625rem', { lineHeight: '1.55' }],
+        sm: ['1.1875rem', { lineHeight: '1.6' }],
+        base: ['1.25rem', { lineHeight: '1.6' }],
+        lg: ['1.375rem', { lineHeight: '1.45' }],
+        xl: ['1.5rem', { lineHeight: '1.35' }],
+        '2xl': ['1.75rem', { lineHeight: '1.3' }],
+        '3xl': ['2rem', { lineHeight: '1.25' }],
+        '4xl': ['2.5rem', { lineHeight: '1.15' }],
+      },
       colors: {
         brand: {
           50: '#eef8f5',

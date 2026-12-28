@@ -44,7 +44,9 @@ async def resource_database():
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.execute(CreateSchema(schema))
             created = True
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(
+                lambda connection: Base.metadata.create_all(connection, checkfirst=False)
+            )
 
         async def isolated_db() -> AsyncIterator:
             async with sessions() as db:

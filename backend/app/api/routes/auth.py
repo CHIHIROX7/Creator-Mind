@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Request, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentIdentity, DbSession
 from app.core.config import settings
@@ -10,15 +13,18 @@ from app.core.csrf import (
     set_auth_cookie,
 )
 from app.schemas.auth import (
+    CloseAccountIn,
     CsrfOut,
     IdentityOut,
     LoginIn,
     LoginOut,
     PasswordIn,
+    ProfileIn,
     SessionOut,
     UserOut,
 )
 from app.services import auth as service
+from app.services import profile
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -84,3 +90,52 @@ async def password(
         payload.new_password.get_secret_value(),
     )
     return login_out(response, identity, token)
+
+
+@router.patch("/profile", response_model=UserOut, dependencies=[Depends(require_csrf)])
+async def update_profile(payload: ProfileIn, request: Request, db: DbSession, response: Response):
+    identity = await service.authenticate(
+        db, request.cookies.get(settings.session_cookie_name), exclusive=True
+    )
+    identity.user.display_name = payload.display_name or None
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return UserOut.model_validate(identity.user)
+
+
+@router.post("/avatar", response_model=UserOut, dependencies=[Depends(require_csrf)])
+async def upload_avatar(
+    request: Request, db: DbSession, response: Response, file: Annotated[UploadFile, File()]
+):
+    identity = await service.authenticate(
+        db, request.cookies.get(settings.session_cookie_name), exclusive=True
+    )
+    data = await file.read(2 * 1024 * 1024 + 1)
+    await file.close()
+    identity.user.avatar_data = await run_in_threadpool(profile.avatar_data, data)
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return UserOut.model_validate(identity.user)
+
+
+@router.delete("/avatar", response_model=UserOut, dependencies=[Depends(require_csrf)])
+async def remove_avatar(request: Request, db: DbSession, response: Response):
+    identity = await service.authenticate(
+        db, request.cookies.get(settings.session_cookie_name), exclusive=True
+    )
+    identity.user.avatar_data = None
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return UserOut.model_validate(identity.user)
+
+
+@router.post("/close-account", status_code=204, dependencies=[Depends(require_csrf)])
+async def close_account(payload: CloseAccountIn, request: Request, db: DbSession):
+    await profile.close_account(
+        db,
+        request.cookies.get(settings.session_cookie_name),
+        payload.current_password.get_secret_value(),
+    )
+    response = Response(status_code=204)
+    clear_auth_cookies(response)
+    return response

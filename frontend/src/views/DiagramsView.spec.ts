@@ -5,8 +5,9 @@ import { useAuthStore } from '@/stores/auth'
 import { generateDiagram, type Diagram } from '@/api/diagrams'
 import DiagramsView from './DiagramsView.vue'
 
+const routeState = vi.hoisted(() => ({ current: null as null | { query: Record<string, string> } }))
 const query = vi.hoisted(() => ({} as Record<string, string>))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query }) }))
+vi.mock('vue-router', async () => { const { reactive } = await import('vue'); routeState.current = reactive({ query }); return { useRoute: () => routeState.current } })
 vi.mock('@/api/works', () => ({ worksApi: { list: async () => [{ id: 'w', title: '作品标题' }] } }))
 vi.mock('@/api/diagrams', () => ({ generateDiagram: vi.fn() }))
 vi.mock('@/api/client', async importOriginal => ({
@@ -18,6 +19,7 @@ vi.mock('@/api/client', async importOriginal => ({
 }))
 
 beforeEach(() => {
+  if (routeState.current) routeState.current.query = query
   delete query.sourceId
   query.workId = 'w'
   setActivePinia(createPinia())
@@ -67,5 +69,40 @@ it('keeps evidence attached on reorder, edit and delete', async () => {
   useAuthStore().invalidate()
   await flushPromises()
   expect(view.findAll('article')).toHaveLength(0)
+  view.unmount()
+})
+
+it.each(['success', 'error'])('ignores obsolete %s and finally after changing the source', async outcome => {
+  const view = await openPage()
+  const signals: AbortSignal[] = []
+  let resolveOld!: (data: Diagram) => void
+  let rejectOld!: (error: Error) => void
+  let resolveNew!: (data: Diagram) => void
+  vi.mocked(generateDiagram).mockImplementationOnce((_, signal) => {
+    signals.push(signal!)
+    return new Promise((resolve, reject) => { resolveOld = resolve; rejectOld = reject })
+  }).mockImplementationOnce((_, signal) => {
+    signals.push(signal!)
+    return new Promise(resolve => { resolveNew = resolve })
+  })
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  routeState.current!.query = { sourceId: 's' }
+  await flushPromises()
+  expect(signals[0].aborted).toBe(true)
+  expect(view.get('select').element.value).toBe('s')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const old: Diagram = { title: '旧图解', template: 'flowchart', input_id: 'w', input_type: 'work', source_title: '作品标题', scope: '全部', evidence: [], nodes: [{order:1,text:'节点',time:null,status:'needs_review',evidence_ids:[]}] }
+  if (outcome === 'success') resolveOld(old)
+  else rejectOld(new Error('旧请求错误'))
+  await flushPromises()
+  expect(view.text()).not.toContain('旧请求错误')
+  expect(view.findComponent({ name: 'DiagramPreview' }).exists()).toBe(false)
+  expect(view.get('fieldset').attributes('disabled')).toBeDefined()
+  resolveNew({ ...old, title: '新图解', input_type: 'source', input_id: 's' })
+  await flushPromises()
+  expect(view.findComponent({ name: 'DiagramPreview' }).props('diagram').input_id).toBe('s')
+  expect(view.get('fieldset').attributes('disabled')).toBeUndefined()
   view.unmount()
 })

@@ -49,10 +49,16 @@ const router = createRouter({
           meta: { title: '我的作品' },
         },
         {
+          path: 'guide',
+          name: 'guide',
+          component: () => import('@/views/GuideView.vue'),
+          meta: { title: '互动知识导读' },
+        },
+        {
           path: 'conversations',
           name: 'conversations',
           component: () => import('@/views/ConversationsView.vue'),
-          meta: { title: '创作助手' },
+          meta: { title: '创作对话' },
         },
         {
           path: 'settings',

@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey } from 'vue-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { api, request } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
@@ -9,6 +10,12 @@ vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(), request: vi.fn(),
   api: { listSources: vi.fn() },
 }))
+
+function mountCreation() {
+  return mount(CreationView, {
+    global: { provide: { [routeLocationKey]: { query: {} } } },
+  })
+}
 
 const source = { evidence_id: 'E1', source_id: 'source-1', chunk_id: 'chunk-1',
   title: '场馆年报', excerpt: '青禾图书馆于2024年开放。', page_number: 3,
@@ -33,7 +40,7 @@ beforeEach(() => {
 it('runs with selected materials and displays evidence, verification and plain text draft', async () => {
   vi.mocked(api.listSources).mockResolvedValue([{ id: 'source-1', title: '场馆年报',
     kind: 'fact', status: 'ready' }] as Awaited<ReturnType<typeof api.listSources>>)
-  const view = mount(CreationView)
+  const view = mountCreation()
   try {
     await view.get('#article-title').setValue('青禾图书馆')
     await flushPromises()
@@ -55,7 +62,7 @@ it('shows an unverified draft when no evidence is returned', async () => {
   vi.mocked(request).mockResolvedValue({ ...completed, sources: [], verification: {
     status: 'not_verified', verification_notes: [{ status: 'not_verified', message: '没有来源' }],
   } })
-  const view = mount(CreationView)
+  const view = mountCreation()
   try {
     await view.get('#article-title').setValue('青禾图书馆')
     await view.get('form').trigger('submit')
@@ -70,7 +77,7 @@ it('preserves a generated draft after verification failure and allows retry', as
     error_message: '草稿已生成，但核查失败', verification: {
       status: 'not_verified', verification_notes: [],
     } })
-  const view = mount(CreationView)
+  const view = mountCreation()
   try {
     await view.get('#article-title').setValue('青禾图书馆')
     await view.get('form').trigger('submit')
@@ -84,7 +91,7 @@ it('preserves a generated draft after verification failure and allows retry', as
 it('blocks duplicate submissions and drops results after authentication expires', async () => {
   let finish!: (value: typeof completed) => void
   vi.mocked(request).mockImplementation(() => new Promise(resolve => { finish = resolve }))
-  const view = mount(CreationView)
+  const view = mountCreation()
   try {
     await view.get('#article-title').setValue('青禾图书馆')
     await view.get('form').trigger('submit')
@@ -101,7 +108,7 @@ it('blocks duplicate submissions and drops results after authentication expires'
 
 
 it('offers useful topics without sending a model request', async () => {
-  const view = mount(CreationView)
+  const view = mountCreation()
   try {
     await flushPromises()
     expect(view.get('button[type="submit"]').attributes('disabled')).toBeDefined()
@@ -116,7 +123,7 @@ it('copies the edited article and confirms before replacing existing text', asyn
   const copy = vi.fn().mockResolvedValue(undefined)
   const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } })
-  const view = mount(CreationView)
+  const view = mountCreation()
   try {
     await view.get('#article-title').setValue('青禾图书馆')
     await view.get('form').trigger('submit')

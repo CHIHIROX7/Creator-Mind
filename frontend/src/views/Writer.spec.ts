@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import { ApiError, request } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
@@ -8,6 +9,12 @@ import CreationView from './CreationView.vue'
 vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(), request: vi.fn(), api: { listSources: vi.fn().mockResolvedValue([]) },
 }))
+
+function mountCreation() {
+  return mount(CreationView, {
+    global: { provide: { [routeLocationKey]: { query: {} } } },
+  })
+}
 
 it.each(['模型密钥无效，请检查后端配置。', '模型账户余额不足。'])(
   'inserts plain text safely and preserves it on a later error (%s)', async (message) => {
@@ -20,7 +27,7 @@ it.each(['模型密钥无效，请检查后端配置。', '模型账户余额不
       draft: '<b>科普正文</b>', sources: [], verification: {
         status: 'not_verified', verification_notes: [],
       } })
-    const view = mount(CreationView)
+    const view = mountCreation()
     try {
       await flushPromises()
       await view.get('#article-title').setValue('天文')

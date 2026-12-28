@@ -47,7 +47,10 @@ async def send_chat(
     user = next((m for m in existing if m.role == "user"), None)
     assistant = next((m for m in existing if m.role == "assistant"), None)
     request_data = body.model_dump(mode="json")
-    if user and (user.workflow_result or {}).get("request") != request_data:
+    previous_request = (user.workflow_result or {}).get("request") if user else None
+    if previous_request:
+        previous_request = ChatRequest.model_validate(previous_request).model_dump(mode="json")
+    if user and previous_request != request_data:
         raise ApiError(409, "CHAT_REQUEST_MISMATCH", "这次请求的内容已变化，请重新发送。")
     if assistant and (assistant.workflow_result or {}).get("status") in {
         "completed",

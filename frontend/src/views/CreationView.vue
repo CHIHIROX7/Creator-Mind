@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import StarterKit from '@tiptap/starter-kit'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ApiError, api, request, type Source } from '@/api/client'
 import ResearchResults from '@/components/ResearchResults.vue'
 import ArticleAssistant from '@/components/ArticleAssistant.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import EditorToolbar from '@/components/EditorToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
 import { worksApi } from '@/api/works'
 
 const auth = useAuthStore()
+const route = useRoute()
 const drafts = useDraftsStore()
 const userId = auth.user!.id
 const pageEpoch = auth.authEpoch
@@ -17,6 +21,7 @@ const recovered = drafts.takeCreation(userId)
 const title = ref(recovered?.title ?? '')
 const workId = ref(recovered?.workId)
 const saving = ref(false)
+const focused = ref(false)
 
 const editor = useEditor({
   extensions: [StarterKit],
@@ -50,7 +55,7 @@ const error = ref('')
 const applied = ref<Draft>()
 const controller = new AbortController()
 const exportMessage = ref('')
-const topicIdeas = ['给小学生解释彩虹的形成', '如何养成每天阅读的习惯', '人工智能如何帮助知识创作者']
+const topicIdeas = ['给小学生解释彩虹的形成', '如何养成每天阅读的习惯', '城市图书馆怎样吸引年轻读者']
 
 function userMessage(message: string) {
   return /API_KEY|后端|模型密钥|余额不足|模型配置/.test(message)
@@ -153,30 +158,92 @@ function downloadArticle() {
   exportMessage.value = '文章已下载'
 }
 
-onMounted(loadMaterials)
-
-function toggleBold() {
-  editor.value?.chain().focus().toggleBold().run()
+function paragraphs(text: string) {
+  const blocks = text.split(/\n\s*\n/).map(item => item.trim()).filter(Boolean)
+  if (blocks.length === 1) {
+    const lines = text.split(/\r?\n/).map(item => item.trim()).filter(Boolean)
+    if (lines.length > 1) return lines
+  }
+  return blocks
 }
 
-function toggleItalic() {
-  editor.value?.chain().focus().toggleItalic().run()
+async function openRequestedWork() {
+  if (recovered || !route || typeof route.query.workId !== 'string') return
+  try {
+    const work = await worksApi.get(route.query.workId)
+    if (controller.signal.aborted) return
+    title.value = work.title
+    workId.value = work.id
+    editor.value?.commands.setContent({
+      type: 'doc',
+      content: paragraphs(work.content).map(text => ({
+        type: 'paragraph',
+        content: [{ type: 'text', text }],
+      })),
+    })
+    const target = Number(route.query.paragraphIndex)
+    if (!Number.isInteger(target) || target < 0) return
+    await nextTick()
+    const paragraph = editor.value?.view.dom.querySelectorAll('p').item(target)
+    if (!paragraph) return
+    paragraph.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    paragraph.classList.add('guide-focus')
+    window.setTimeout(() => paragraph.classList.remove('guide-focus'), 2500)
+  } catch (err) {
+    if (!controller.signal.aborted) error.value = err instanceof Error ? err.message : '文章暂时无法读取。'
+  }
 }
 
-function toggleHeading() {
-  editor.value?.chain().focus().toggleHeading({ level: 2 }).run()
-}
+onMounted(() => {
+  void loadMaterials()
+  void openRequestedWork()
+})
 
-function toggleBulletList() {
-  editor.value?.chain().focus().toggleBulletList().run()
-}
+function downloadFormattedArticle() {
+  if (!editor.value || editor.value.isEmpty) return
+  const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
+  const heading = escape(title.value.trim() || '未命名文章')
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading}</title><style>body{max-width:800px;margin:40px auto;padding:0 24px;font:18px/1.85 sans-serif;color:#222}blockquote{border-left:3px solid #7dcbb7;padding-left:16px}pre{white-space:pre-wrap;background:#f2f4f3;padding:16px}code{overflow-wrap:anywhere}hr{border:0;border-top:1px solid #ccd8d1}
+.brief-heading { display:flex; gap:0.85rem; align-items:center; padding-bottom:1.2rem; border-bottom:1px solid #d8e3d4; }
+.brief-number { font-family:Georgia,serif; font-size:1.8rem; font-style:italic; color:#71916a; }
+.brief-heading p { margin-top:0.25rem; font-size:1rem; color:#788b70; }
+.writing-brief { border-color:#cfddc9; background:#fcfdfb; }
+.writing-brief .field { border-radius:0.5rem; border-color:#c8d6c3; line-height:1.65; }
+.writing-brief textarea.field { min-height:9rem; background:#fff; }
+.brief-options { background:#f3f7f0; border-color:#d5e1ce; }
+.brief-options summary { color:#527049; }
+.manuscript-panel { border-color:#cbd9c5; border-radius:0.8rem; }
+.manuscript-header { background:#fff; }
+.manuscript-label { margin:0 0 0.25rem; color:#7b8d72; font-size:1rem; }
+.manuscript-file-actions button { font-size:1.0625rem; }
+.manuscript-editor { padding:clamp(0.75rem,2.5vw,2.5rem); background:#edf2e9; }
+.draft-paper { max-width:52rem; margin:0 auto; border:1px solid #dce3d4; border-left:4px solid #d1dcc8; background:white; box-shadow:0 5px 0 #dce5d6,0 10px 25px -18px #29402650; }
+.paper-running-head { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin:0 clamp(1rem,3vw,2.5rem); padding:1rem 0; border-bottom:1px solid #e4e9de; color:#829078; font-size:1rem; }
+.paper-running-head > span:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.paper-running-head > span:last-child { flex-shrink:0; }
+.manuscript-editor :deep(.tiptap) { min-height:28rem; padding:1.75rem clamp(1rem,3vw,2.5rem); line-height:1.9; }
+.paper-placeholder { position:absolute; top:2rem; left:clamp(1rem,3vw,2.5rem); right:1rem; color:#a1af96; pointer-events:none; }
+.paper-placeholder > p { margin:1rem 0 0.5rem; font-family:'Songti SC',SimSun,serif; font-size:1.6rem; color:#7f9373; }
+.paper-placeholder > span { display:block; max-width:28rem; line-height:1.8; font-size:1.125rem; }
+.paper-ending { display:flex; gap:0.65rem; align-items:center; justify-content:center; padding:1.5rem; color:#bccab1; }
+.paper-ending > span { width:2rem; height:1px; background:#d8e1d0; }
+.manuscript-save-note { background:#fbfcf9; line-height:1.7; }
+.generation-banner { display:flex; align-items:center; gap:1rem; padding:1rem 1.5rem; background:#e6f1e5; color:#42613b; }
+.generation-banner strong { font-size:1.125rem; font-weight:600; }
+.generation-banner p { margin-top:0.25rem; font-size:1rem; }
+.draft-spinner { display:inline-block; flex-shrink:0; width:1.2rem; height:1.2rem; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:draft-spin 900ms linear infinite; }
+@keyframes draft-spin { to { transform:rotate(360deg); } }
+@media(min-width:1280px) { .writing-brief { position:sticky; top:6rem; } .focus-writing .manuscript-panel { max-width:72rem; margin:0 auto; } }
+@media(max-width:640px) { .manuscript-editor :deep(.tiptap) { min-height:22rem; } .manuscript-file-actions { width:100%; } .manuscript-file-actions button { flex:1 1 auto; } }
 
-function undo() {
-  editor.value?.chain().focus().undo().run()
-}
-
-function redo() {
-  editor.value?.chain().focus().redo().run()
+</style></head><body><h1>${heading}</h1>${editor.value.getHTML()}</body></html>`
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = (title.value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 80) || '文章') + '.html'
+  link.click()
+  URL.revokeObjectURL(url)
+  exportMessage.value = '已导出 HTML，保留当前排版格式'
 }
 
 const unsubscribe = auth.onPrivateReset((reason) => {
@@ -200,21 +267,28 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div>
-      <h2 class="text-2xl font-semibold tracking-tight text-ink-950">今天，想写点什么？</h2>
-      <p class="mt-2 text-sm text-ink-500">用你的素材完成写作，并核对关键表述的依据。</p>
+  <div class="creation-studio space-y-6" :class="{ 'focus-writing': focused }">
+    <div class="creation-heading">
+      <div>
+        <h2>先把主题定下来。</h2>
+        <p>选好参考资料，写完草稿后，再检查关键说法。</p>
+      </div>
+      <ol class="creation-steps" aria-label="创作流程">
+        <li><span>01</span><strong>主题与资料</strong></li>
+        <li><span>02</span><strong>文章草稿</strong></li>
+        <li><span>03</span><strong>依据核查</strong></li>
+      </ol>
       <p v-if="recovered" role="status" class="mt-3 text-sm text-brand-700">已恢复上次登录时保留的草稿。</p>
     </div>
 
-    <div class="grid items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
-      <form class="panel min-w-0 space-y-5 p-5 sm:p-6" @submit.prevent="generate">
-        <h3 class="text-base font-semibold text-ink-950">开始写作</h3>
+    <div class="grid items-start gap-6" :class="focused ? 'grid-cols-1' : 'xl:grid-cols-[320px_minmax(0,1fr)]'">
+      <form v-show="!focused" class="writing-brief panel min-w-0 space-y-5 p-5 sm:p-6" @submit.prevent="generate">
+        <div class="brief-heading"><span class="brief-number">01 /</span><div><h3 class="text-base font-semibold text-ink-950">写作准备</h3><p>定主题，选资料，再起草。</p></div></div>
         <label for="article-title" class="block text-sm font-medium text-ink-700">创作主题
           <textarea id="article-title" v-model="title" rows="3" required minlength="2" maxlength="1000"
                     class="field mt-2 resize-y" placeholder="例如：青禾图书馆的开放与阅读活动"></textarea>
         </label>
-        <details class="rounded-xl border border-ink-100 p-3">
+        <details class="brief-options rounded-xl border border-ink-100 p-3">
           <summary class="cursor-pointer text-sm text-ink-600">调整体裁、读者和字数</summary>
           <div class="mt-4 space-y-4">
             <label class="block text-sm text-ink-700">文章体裁<input v-model="format" maxlength="100" class="field mt-2" /></label>
@@ -240,10 +314,10 @@ onBeforeUnmount(() => {
           <button type="button" class="underline" @click="loadMaterials">重新读取</button>
         </p>
         <button type="submit" class="btn-primary w-full" :disabled="busy || title.trim().length < 2 || title.trim().length > 1000">
-          {{ busy ? '正在生成文章…' : '生成文章' }}
+          <AppIcon v-if="!busy" name="write" class="h-5 w-5" /><span v-else class="draft-spinner" aria-hidden="true"></span>{{ busy ? '正在生成文章…' : '生成文章' }}
         </button>
         <p v-if="error" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm leading-6 text-rose-700">{{ error }}</p>
-        <p class="text-xs leading-5 text-ink-400">主题和选中的素材摘录将用于 AI 生成。</p>
+        <p class="text-xs leading-5 text-ink-400">主题和所选资料会一起用于起草。</p>
         <div v-if="!title.trim()" class="space-y-2 border-t border-ink-100 pt-4">
           <p class="text-xs text-ink-500">试试这些主题</p>
           <button v-for="idea in topicIdeas" :key="idea" type="button" class="block w-full rounded-lg px-2 py-2 text-left text-xs leading-5 text-brand-700 hover:bg-brand-50" @click="title = idea">{{ idea }} →</button>
@@ -251,29 +325,29 @@ onBeforeUnmount(() => {
       </form>
 
       <div class="min-w-0 space-y-5">
-        <section class="panel min-w-0 overflow-hidden" aria-label="文章正文">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-5 py-4 sm:px-6">
-            <h3 class="text-base font-semibold text-ink-950">文章正文</h3>
-            <div class="flex flex-wrap gap-2">
+        <section class="manuscript-panel panel min-w-0 overflow-hidden" aria-label="文章正文">
+          <div class="manuscript-header flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 px-5 py-4 sm:px-6">
+            <div class="flex flex-wrap items-center gap-3"><div><p class="manuscript-label">02 / 写作桌</p><h3 class="text-base font-semibold text-ink-950">文章正文</h3></div><button type="button" class="btn-secondary text-xs" :aria-pressed="focused" @click="focused = !focused">{{ focused ? '返回创作设置' : '专注编辑' }}</button></div>
+            <div class="manuscript-file-actions flex flex-wrap gap-2">
               <button type="button" class="btn-primary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy || saving" @click="saveWork">{{ saving ? '正在保存…' : workId ? '保存修改' : '保存到作品' }}</button>
-              <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="copyArticle">复制正文</button>
+              <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="copyArticle"><AppIcon name="works" class="h-4 w-4" />复制正文</button>
               <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="downloadArticle">下载文章</button>
+              <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="downloadFormattedArticle">导出 HTML</button>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1 border-b border-ink-100 bg-ink-50/50 px-4 py-2">
-            <button type="button" class="editor-tool" title="撤销" @click="undo">↶</button>
-            <button type="button" class="editor-tool" title="重做" @click="redo">↷</button>
-            <span class="mx-2 h-4 w-px bg-ink-200"></span>
-            <button type="button" class="editor-tool font-bold" title="加粗" @click="toggleBold">B</button>
-            <button type="button" class="editor-tool italic" title="斜体" @click="toggleItalic">I</button>
-            <button type="button" class="editor-tool" title="二级标题" @click="toggleHeading">H2</button>
-            <button type="button" class="editor-tool" title="无序列表" @click="toggleBulletList">列表</button>
+          <EditorToolbar :editor="editor" />
+          <div v-if="busy" class="generation-banner" role="status"><span class="draft-spinner" aria-hidden="true"></span><div><strong>正在整理这篇草稿</strong><p>完成后会填入正文，并显示资料与核查结果。</p></div></div>
+          <div class="manuscript-editor">
+            <div class="draft-paper">
+              <div class="paper-running-head"><span>{{ title.trim() || '未命名文章' }}</span><span>正文稿</span></div>
+              <div class="relative">
+                <div v-if="editor?.isEmpty" class="paper-placeholder" aria-hidden="true"><AppIcon name="write" class="h-7 w-7" /><p>第一段，从这里开始。</p><span>可以直接落笔，也可以在左侧设定主题后生成草稿。</span></div>
+                <EditorContent :editor="editor" />
+              </div>
+              <div class="paper-ending" aria-hidden="true"><span></span><AppIcon name="works" class="h-4 w-4" /><span></span></div>
+            </div>
           </div>
-          <div class="manuscript-editor relative">
-            <p v-if="editor?.isEmpty" class="pointer-events-none absolute left-6 right-6 top-6 text-sm leading-6 text-ink-400">输入创作主题，生成你的第一篇文章；也可以在这里直接写作。</p>
-            <EditorContent :editor="editor" />
-          </div>
-          <p class="border-t border-ink-100 px-5 py-3 text-xs leading-5 text-ink-500 sm:px-6">正文仅保留在当前页面，请及时复制保存。刷新或退出后会清除。</p>
+          <p class="manuscript-save-note border-t border-ink-100 px-5 py-3 text-xs leading-5 text-ink-500 sm:px-6">作品保存、复制正文和 TXT 下载仅保留文字；保留标题、列表等排版请导出 HTML。未保存的编辑内容在刷新或退出后会清除。</p>
         </section>
         <p v-if="exportMessage" role="status" class="px-1 text-sm text-brand-700">{{ exportMessage }}</p>
         <section v-if="applied" class="panel p-5 sm:p-6" aria-label="生成结果">
@@ -291,18 +365,108 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.creation-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 1.5rem;
+  padding: 0.5rem 0.25rem 1.25rem;
+  border-bottom: 1px solid #d9e2de;
+}
+.creation-heading h2 {
+  margin: 0;
+  color: #202822;
+  font-family: 'Noto Serif SC', 'Songti SC', STSong, SimSun, serif;
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 650;
+  letter-spacing: -0.065em;
+  line-height: 1.25;
+}
+.creation-heading > div > p {
+  margin: 0.65rem 0 0;
+  color: #68746e;
+  font-size: 1.125rem;
+  line-height: 1.7;
+}
+.creation-steps {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.creation-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.8rem;
+  border-right: 1px solid #d9e2de;
+  color: #63736b;
+  font-size: 1rem;
+  white-space: nowrap;
+}
+.creation-steps li:first-child { padding-left: 0; }
+.creation-steps li:last-child { padding-right: 0; border-right: 0; }
+.creation-steps span {
+  color: #5e927e;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.25rem;
+  font-style: italic;
+}
+.creation-steps strong { font-weight: 550; }
 .field {
   @apply block w-full min-w-0 rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-800 transition placeholder:text-ink-400 focus:border-brand-400;
-}
-.editor-tool {
-  @apply grid min-h-9 min-w-9 place-items-center rounded-lg px-2 text-xs text-ink-600 transition hover:bg-white hover:text-ink-950;
 }
 .manuscript-editor :deep(.tiptap) {
   min-height: 340px;
   padding: 1.5rem;
   overflow-wrap: anywhere;
 }
+.manuscript-editor :deep(.guide-focus) {
+  border-radius: 0.5rem;
+  background: #e9f5f1;
+  outline: 3px solid #b7dbd0;
+  transition: background-color 250ms ease;
+}
 @media (max-width: 640px) {
+  .creation-heading { grid-template-columns: 1fr; align-items: start; gap: 1rem; }
+  .creation-steps { flex-wrap: wrap; row-gap: 0.6rem; }
+  .creation-steps li { padding: 0 0.55rem; }
+  .creation-steps li:first-child { padding-left: 0; }
   .manuscript-editor :deep(.tiptap) { min-height: 220px; }
 }
+
+.brief-heading { display:flex; gap:0.85rem; align-items:center; padding-bottom:1.2rem; border-bottom:1px solid #d8e3d4; }
+.brief-number { font-family:Georgia,serif; font-size:1.8rem; font-style:italic; color:#71916a; }
+.brief-heading p { margin-top:0.25rem; font-size:1rem; color:#788b70; }
+.writing-brief { border-color:#cfddc9; background:#fcfdfb; }
+.writing-brief .field { border-radius:0.5rem; border-color:#c8d6c3; line-height:1.65; }
+.writing-brief textarea.field { min-height:9rem; background:#fff; }
+.brief-options { background:#f3f7f0; border-color:#d5e1ce; }
+.brief-options summary { color:#527049; }
+.manuscript-panel { border-color:#cbd9c5; border-radius:0.8rem; }
+.manuscript-header { background:#fff; }
+.manuscript-label { margin:0 0 0.25rem; color:#7b8d72; font-size:1rem; }
+.manuscript-file-actions button { font-size:1.0625rem; }
+.manuscript-editor { padding:clamp(0.75rem,2.5vw,2.5rem); background:#edf2e9; }
+.draft-paper { max-width:52rem; margin:0 auto; border:1px solid #dce3d4; border-left:4px solid #d1dcc8; background:white; box-shadow:0 5px 0 #dce5d6,0 10px 25px -18px #29402650; }
+.paper-running-head { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin:0 clamp(1rem,3vw,2.5rem); padding:1rem 0; border-bottom:1px solid #e4e9de; color:#829078; font-size:1rem; }
+.paper-running-head > span:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.paper-running-head > span:last-child { flex-shrink:0; }
+.manuscript-editor :deep(.tiptap) { min-height:28rem; padding:1.75rem clamp(1rem,3vw,2.5rem); line-height:1.9; }
+.paper-placeholder { position:absolute; top:2rem; left:clamp(1rem,3vw,2.5rem); right:1rem; color:#a1af96; pointer-events:none; }
+.paper-placeholder > p { margin:1rem 0 0.5rem; font-family:'Songti SC',SimSun,serif; font-size:1.6rem; color:#7f9373; }
+.paper-placeholder > span { display:block; max-width:28rem; line-height:1.8; font-size:1.125rem; }
+.paper-ending { display:flex; gap:0.65rem; align-items:center; justify-content:center; padding:1.5rem; color:#bccab1; }
+.paper-ending > span { width:2rem; height:1px; background:#d8e1d0; }
+.manuscript-save-note { background:#fbfcf9; line-height:1.7; }
+.generation-banner { display:flex; align-items:center; gap:1rem; padding:1rem 1.5rem; background:#e6f1e5; color:#42613b; }
+.generation-banner strong { font-size:1.125rem; font-weight:600; }
+.generation-banner p { margin-top:0.25rem; font-size:1rem; }
+.draft-spinner { display:inline-block; flex-shrink:0; width:1.2rem; height:1.2rem; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:draft-spin 900ms linear infinite; }
+@keyframes draft-spin { to { transform:rotate(360deg); } }
+@media(min-width:1280px) { .writing-brief { position:sticky; top:6rem; } .focus-writing .manuscript-panel { max-width:72rem; margin:0 auto; } }
+@media(max-width:640px) { .manuscript-editor :deep(.tiptap) { min-height:22rem; } .manuscript-file-actions { width:100%; } .manuscript-file-actions button { flex:1 1 auto; } }
+
 </style>

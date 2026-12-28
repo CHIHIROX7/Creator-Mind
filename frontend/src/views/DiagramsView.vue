@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import AppIcon from '@/components/AppIcon.vue'
 import { api, ApiError, type Source } from '@/api/client'
 import { worksApi, type Work } from '@/api/works'
 import { generateDiagram, type Diagram, type DiagramInput } from '@/api/diagrams'
@@ -27,11 +28,18 @@ const ready = (s: Source) => s.status === 'ready' && s.kind === 'fact'
 const canSubmit = computed(() => kind.value === 'work' ? !!work.value : source.value && ready(source.value))
 const status = { pending: '等待索引', processing: '索引中', failed: '索引失败', deleting: '删除中', deleted: '已删除', ready: '已索引' }
 let loadId = 0
+let generationId = 0
+function cancelGeneration() {
+  generationId++
+  controller?.abort()
+  pending.value = false
+}
+watch([kind, selected], cancelGeneration, { flush: 'sync' })
 let controller: AbortController | undefined
 
 function reset() {
   loadId++
-  controller?.abort()
+  cancelGeneration()
   works.value = []
   sources.value = []
   original.value = undefined
@@ -43,6 +51,8 @@ onBeforeUnmount(() => { unsubscribe(); reset() })
 
 async function load(type: DiagramInput['input_type'], id = '') {
   const version = ++loadId
+  cancelGeneration()
+  original.value = undefined
   kind.value = type
   loading.value = true
   selected.value = error.value = ''
@@ -86,28 +96,30 @@ async function submit() {
   if (diagram.value && !window.confirm('生成成功后将替换当前图解，继续吗？')) return
   pending.value = true
   error.value = ''
-  controller = new AbortController()
+  const requestController = new AbortController()
+  controller = requestController
+  const version = ++generationId
   try {
     const result = await generateDiagram({
       input_type: kind.value, input_id: selected.value, template: template.value, focus: focus.value.trim(),
-    }, controller.signal)
-    if (!controller.signal.aborted) diagram.value = result
+    }, requestController.signal)
+    if (!requestController.signal.aborted && version === generationId) diagram.value = result
   } catch (e) {
-    if (!controller.signal.aborted) error.value = e instanceof ApiError ? e.message : '生成失败，请稍后重试'
+    if (!requestController.signal.aborted && version === generationId) error.value = e instanceof ApiError ? e.message : '生成失败，请稍后重试'
   } finally {
-    pending.value = false
+    if (version === generationId) pending.value = false
   }
 }
 </script>
 
 <template>
   <div class="space-y-5">
-    <header>
-      <h2 class="text-2xl font-semibold">知识图解</h2>
+    <header class="diagram-heading">
+      <p class="diagram-eyeline">图解工作台 / 步骤与时间</p><h2 class="text-2xl font-semibold">知识图解</h2>
       <p class="panel-caption">从一份内容提取步骤或事件。修改只保留在本页，离开前请导出图片。</p>
     </header>
     <div class="grid items-start gap-5 xl:grid-cols-[300px_minmax(0,1fr)]">
-      <form class="panel p-5" @submit.prevent="submit">
+      <form class="diagram-brief panel p-5" @submit.prevent="submit">
         <fieldset class="space-y-5 text-sm" :disabled="pending">
           <div class="flex items-center justify-between">
             <h3 class="panel-heading">选择来源</h3>
@@ -147,13 +159,26 @@ async function submit() {
         </fieldset>
       </form>
       <div v-if="diagram" class="min-w-0 space-y-5">
+        <p class="diagram-provenance">当前图解来源：{{ diagram.source_title }}<span v-if="diagram.input_type !== kind || diagram.input_id !== selected"> · 来源选择已变化，当前预览保留上一份图解，请重新生成。</span></p>
         <DiagramPreview :diagram="diagram" />
         <DiagramEditor :diagram="diagram" :key="diagram.input_id" />
       </div>
-      <section v-else class="panel grid min-h-64 place-items-center p-6 text-center text-ink-500">
-        {{ pending ? '正在整理原文与证据…' : '选择作品或已索引的事实素材，生成后可编辑节点、查看证据和导出 PNG。' }}
+      <section v-else class="diagram-empty panel">
+        <AppIcon name="diagram" class="h-12 w-12" /><p class="diagram-eyeline">{{ pending ? '正在整理原文与证据' : '从文字，到图解' }}</p><h3>{{ pending ? '图解正在准备中…' : '让步骤和事件，一眼看清。' }}</h3><p>选择已保存的文章或已索引素材，生成流程图或时间线。<br />再编辑节点、回查依据，导出成图。</p><div class="diagram-empty-steps"><span>01 / 选择内容</span><span>02 / 整理节点</span><span>03 / 核对并导出</span></div>
       </section>
     </div>
     <SourcePreview v-if="original" :source="original" @close="original = undefined" />
   </div>
 </template>
+
+<style scoped>
+.diagram-heading { padding:1rem 0 1.5rem; border-bottom:1px solid #cfddc6; }
+.diagram-eyeline { color:#7d946d; font-size:1rem; margin-bottom:0.65rem; }
+.diagram-heading h2 { font-family:'Songti SC',SimSun,serif; font-size:2.8rem; color:#30472a; }
+.diagram-brief { border-color:#d1dfc8; background:#fcfdf9; }
+.diagram-empty { min-height:30rem; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1rem; text-align:center; padding:clamp(1rem,3vw,3rem); background:#f1f6eb; border-color:#d0dfc2; color:#7b946b; }
+.diagram-empty h3 { font-family:'Songti SC',SimSun,serif; font-size:clamp(1.8rem,3vw,2.5rem); color:#3a542e; }
+.diagram-empty > p:not(.diagram-eyeline) { color:#788b69; font-size:1.125rem; line-height:1.85; }
+.diagram-empty-steps { display:flex; flex-wrap:wrap; justify-content:center; gap:1rem; border-top:1px solid #d3dfc6; padding-top:1.5rem; margin-top:0.5rem; font-size:1rem; }
+.diagram-provenance { border-left:3px solid #9eb98a; padding:0.65rem 1rem; background:#f2f7ec; color:#617b4f; font-size:1.0625rem; overflow-wrap:anywhere; }
+</style>

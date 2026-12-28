@@ -103,8 +103,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="editor && !editor.isEmpty" class="panel min-w-0 p-5 sm:p-6" aria-label="文章助手">
-    <h3 class="text-base font-semibold text-ink-950">让文章继续发挥作用</h3>
+  <section v-if="editor && !editor.isEmpty" class="panel min-w-0 p-5 sm:p-6" aria-label="文章处理面板">
+    <h3 class="text-base font-semibold text-ink-950">标题、改写和自测</h3>
     <div class="mt-4 flex flex-wrap gap-3">
       <select v-model="action" aria-label="文章工具" :disabled="busy" class="min-w-0 rounded-xl border border-ink-200 px-3 py-2 text-sm">
         <option value="publish">标题、摘要和发布文案</option>
@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
       <select v-if="action === 'revise'" v-model="mode" aria-label="改写方式" :disabled="busy" class="rounded-xl border border-ink-200 px-3 py-2 text-sm">
         <option value="polish">润色</option><option value="shorten">缩写</option><option value="expand">扩写</option>
       </select>
-      <button class="btn-primary text-sm" :disabled="busy || generating || !editor || editor.isEmpty" @click="run">{{ busy ? '正在整理…' : '生成建议' }}</button>
+      <button class="btn-primary text-sm" :disabled="busy || generating || !editor || editor.isEmpty" @click="run">{{ busy ? '正在整理…' : '开始整理' }}</button>
     </div>
     <p v-if="action === 'revise'" class="mt-3 text-xs leading-6 text-ink-500">先在正文中选中文字，生成后可比较并确认替换。</p>
     <p v-else class="mt-3 text-xs leading-6 text-ink-500">基于当前正文生成，结果可复制使用。请先核对原文中的事实。</p>
