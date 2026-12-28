@@ -33,6 +33,12 @@ const router = createRouter({
           meta: { title: '作品与素材库' },
         },
         {
+          path: 'community',
+          name: 'community',
+          component: () => import('@/views/CommunityView.vue'),
+          meta: { title: '作品广场' },
+        },
+        {
           path: 'creation',
           name: 'creation',
           component: () => import('@/views/CreationView.vue'),

@@ -13,6 +13,7 @@ import { rememberEditing } from '@/utils/editingHistory'
 import AppIcon from '@/components/AppIcon.vue'
 import GuideWelcome from '@/components/GuideWelcome.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
+import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
 
 interface DisplayCard {
   searchQuery: string
@@ -36,6 +37,7 @@ const audience = ref('普通读者')
 const cardCount = ref(3)
 const retrievalScope = ref<'library' | 'web' | 'mixed'>('library')
 const mode = ref<'keyword' | 'semantic'>('keyword')
+const sharedCategory = ref('')
 const cards = ref<DisplayCard[]>([])
 const activeCardIndex = ref(0)
 const sourcePreview = ref<Source>()
@@ -188,6 +190,7 @@ function requestPayload(): GuideRequest {
     audience: audience.value.trim(),
     card_count: cardCount.value,
     mode: mode.value,
+    shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
   }
 }
 
@@ -241,6 +244,7 @@ async function recheck(card: DisplayCard) {
     const verification = await guidesApi.verify(
       `${card.result.short_answer}\n${card.result.explanation ?? ''}`,
       card.result.evidence.map(item => item.chunk_id),
+      card.result.evidence.map(item => item.source_id),
     )
     const evidenceIds = Object.fromEntries(
       card.result.evidence.map((item, index) => [`E${index + 1}`, item.evidence_id]),
@@ -395,7 +399,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
 <template>
   <div class="space-y-6">
     <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
-    <header class="guide-heading"><div><p class="guide-eyeline">阅读工作台 / 互动导读</p><h2>从文章里，找到值得追问的问题。</h2><p class="guide-heading-description">提炼问题，结合资料解释，再核对每个关键说法。</p></div><div class="guide-heading-mark" aria-hidden="true"><AppIcon name="guide" class="h-9 w-9" /></div></header>
+    <header class="guide-heading"><div><h2>从文章里，找到值得追问的问题。</h2><p class="guide-heading-description">提炼问题，结合资料解释，再核对每个关键说法。</p></div><div class="guide-heading-mark" aria-hidden="true"><AppIcon name="guide" class="h-9 w-9" /></div></header>
     <p v-if="loadError" role="alert" class="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{{ loadError }}</p>
 
     <div class="grid items-start gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
@@ -406,7 +410,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
               <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5"><path d="M5 6.5h8a3 3 0 0 1 3 3v9H8a3 3 0 0 1-3-3v-9Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M16 9.5a3 3 0 0 1 3-3h.5v9a3 3 0 0 1-3 3H13m-5-8h4m-4 3h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
             </span>
             <div>
-              <p class="guide-section-number">01 / 阅读设置</p><h3 class="panel-heading">创建导读</h3>
+              <h3 class="panel-heading">创建导读</h3>
               <p class="panel-caption">选择作品和参考范围，生成 3–5 张阅读卡。</p>
             </div>
           </div>
@@ -434,6 +438,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
         </div>
 
         <label class="block">检索来源<select v-model="retrievalScope" aria-label="导读检索来源" class="field mt-2" :disabled="generating"><option value="library">本地素材库</option><option value="web">联网搜索（DDGS）</option><option value="mixed">本地 + 联网</option></select></label>
+        <SharedCategorySelect v-model="sharedCategory" :disabled="generating" />
         <p v-if="retrievalScope !== 'library'" class="text-sm text-ink-600">会发送问题或检索词进行联网搜索，不会自动上传整篇文章。无需搜索 API Key。</p>
         <fieldset v-if="retrievalScope !== 'web'" class="space-y-3">
           <legend class="text-sm font-medium text-ink-700">参考素材范围</legend>

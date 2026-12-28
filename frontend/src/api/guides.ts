@@ -49,6 +49,7 @@ export interface GuideResponse {
 }
 
 export interface GuideRequest {
+  shared_categories?: string[] | null
   retrieval_scope?: 'library' | 'web' | 'mixed'
   work_id: string
   source_ids: string[] | null
@@ -58,6 +59,7 @@ export interface GuideRequest {
 }
 
 export interface GuideCardRetryRequest {
+  shared_categories?: string[] | null
   retrieval_scope?: 'library' | 'web' | 'mixed'
   search_query?: string
   work_id: string
@@ -75,7 +77,7 @@ export const guidesApi = {
   retryCard: (input: GuideCardRetryRequest) => request<GuideCard>('/guides/retry-card', {
     method: 'POST', body: JSON.stringify(input),
   }, { private: true }),
-  verify: (text: string, chunkIds: string[]) => request<GuideVerification>('/sources/verify', {
-    method: 'POST', body: JSON.stringify({ text, chunk_ids: chunkIds }),
+  verify: (text: string, chunkIds: string[], sourceIds?: string[]) => request<GuideVerification>('/sources/verify', {
+    method: 'POST', body: JSON.stringify({ text, chunk_ids: chunkIds, source_ids: sourceIds }),
   }, { private: true }),
 }

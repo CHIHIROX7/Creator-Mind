@@ -101,7 +101,7 @@ function change(node: DiagramNode) {
         <p v-if="!node.evidence_ids.length" class="mt-2">没有匹配的证据，请核对原始来源「{{ diagram.source_title }}」。</p>
         <blockquote v-for="e in diagram.evidence.filter(item => node.evidence_ids.includes(item.id))"
           :key="e.id" class="my-2 max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-50 p-3">
-          <strong class="mb-1 block">{{ e.id }} · {{ diagram.source_title }} · {{ e.location }}</strong>{{ e.excerpt }}
+          <strong class="mb-1 block">{{ e.id }} · {{ e.location }}</strong><a v-if="e.source_url" :href="e.source_url" target="_blank" rel="noopener noreferrer" class="mb-1 block underline">查看原网页 ↗</a>{{ e.excerpt }}
         </blockquote>
       </details>
     </article>

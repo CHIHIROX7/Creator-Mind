@@ -29,7 +29,9 @@ async def create_draft(
     sources = []
     if body.use_sources:
         result = await search_sources(
-            db, identity.user.id, SearchRequest(query=body.topic, mode="keyword", limit=5)
+            db,
+            identity.user.id,
+            SearchRequest(query=body.topic, mode="keyword", include_shared=True, limit=5),
         )
         sources = [item.model_dump(mode="json") for item in result.evidence]
     args = body.model_dump(exclude={"use_sources"})

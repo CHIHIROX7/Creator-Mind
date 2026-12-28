@@ -14,6 +14,7 @@ class DiagramRequest(BaseModel):
     input_id: UUID
     template: Literal["auto", "flowchart", "timeline", "outline"]
     focus: str = Field(default="", max_length=200)
+    shared_categories: list[str] | None = Field(default=None, max_length=13)
 
 
 class Evidence(BaseModel):
@@ -21,6 +22,7 @@ class Evidence(BaseModel):
     excerpt: str
     location: str
     chunk_id: UUID | None = None
+    source_url: str | None = None
 
 
 class NodeText(BaseModel):

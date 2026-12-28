@@ -4,6 +4,7 @@ from app.models.audit import AuditEvent
 from app.models.auth_session import AuthSession
 from app.models.conversation import Conversation, Message
 from app.models.conversation_memory import AgentMemory, ConversationSummary
+from app.models.community import CommunityComment, CommunityFavorite, CommunityLike, CommunityPost, DirectMessage
 from app.models.job import CreationJob
 from app.models.source import Source, SourceChunk
 from app.models.user import User
@@ -16,6 +17,11 @@ __all__ = [
     "Conversation",
     "CreationJob",
     "ConversationSummary",
+    "CommunityComment",
+    "CommunityFavorite",
+    "CommunityLike",
+    "CommunityPost",
+    "DirectMessage",
     "Message",
     "Source",
     "SourceChunk",

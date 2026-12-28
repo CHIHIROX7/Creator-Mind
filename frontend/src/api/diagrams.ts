@@ -5,6 +5,7 @@ export interface DiagramInput {
   input_id: string
   template: 'auto' | 'flowchart' | 'timeline' | 'outline'
   focus: string
+  shared_categories?: string[] | null
 }
 
 export interface DiagramNode {
@@ -48,7 +49,7 @@ export interface Diagram extends Omit<DiagramInput, 'focus'> {
   source_title: string
   scope: string
   nodes: DiagramNode[]
-  evidence: { id: string; location: string; excerpt: string; chunk_id: string | null }[]
+  evidence: { id: string; location: string; excerpt: string; chunk_id: string | null; source_url?: string | null }[]
 }
 
 export function generateDiagram(input: DiagramInput, signal: AbortSignal) {

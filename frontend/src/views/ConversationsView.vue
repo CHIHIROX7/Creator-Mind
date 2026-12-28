@@ -7,6 +7,7 @@ import ChatAttachments from '@/components/ChatAttachments.vue'
 import AgentIcon from '@/components/AgentIcon.vue'
 import ResearchResults from '@/components/ResearchResults.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
+import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
 import { conversationsApi, type Conversation, type Message, type ChatRequest, type AgentRole } from '@/api/conversations'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
@@ -15,6 +16,7 @@ const router = useRouter()
 const route = useRoute()
 const mode = ref<ChatRequest['mode']>('auto')
 const sourceScope = ref('none')
+const sharedCategory = ref('')
 const agentRole = ref<AgentRole>('auto')
 const preferencesOpen = ref(false)
 const historyOpen = ref(false)
@@ -284,6 +286,8 @@ async function sendMessage(retry?: ChatRequest) {
     use_sources: sourceScope.value !== 'none' || attachmentIds.length > 0,
     source_ids: sourceScope.value === '' ? null : [...new Set([...scopedIds, ...attachmentIds])].length ? [...new Set([...scopedIds, ...attachmentIds])] : null,
     search_mode: searchMode.value,
+    include_shared: true,
+    shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
     agent_role: agentRole.value,
     agent_preferences: { audience: audience.value, tone: tone.value, format: articleFormat.value },
   }
@@ -707,12 +711,13 @@ onMounted(async () => {
               </label>
               <label class="text-xs text-ink-500">参考资料
                 <select v-model="sourceScope" aria-label="参考资料" class="mt-1 w-full rounded-lg border bg-white p-2 text-sm" :disabled="busy">
-                  <option value="none">不使用素材</option><option value="">全部事实素材</option>
+                  <option value="none">不选个人素材</option><option value="">全部事实素材</option>
                   <option v-if="pickedSources.length" value="picked">刚才检索到的素材（{{ pickedSources.length }} 份）</option>
                   <option v-for="source in sources" :key="source.id" :value="source.id">{{ source.title }}</option>
                 </select>
               </label>
             </div>
+            <SharedCategorySelect v-model="sharedCategory" :disabled="busy" />
             <label v-if="sourceScope !== 'none'" class="mb-3 flex items-center gap-2 text-xs text-ink-500">检索方式
               <select v-model="searchMode" aria-label="检索方式" class="rounded border bg-white p-1"><option value="keyword">关键词检索</option><option value="semantic">语义检索</option></select>
             </label>

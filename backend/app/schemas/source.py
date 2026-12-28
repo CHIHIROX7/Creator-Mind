@@ -40,6 +40,8 @@ class SearchRequest(BaseModel):
     kind: SourceKind = "fact"
     mode: Literal["semantic", "keyword"] = "semantic"
     source_ids: list[UUID] | None = None
+    include_shared: bool = False
+    shared_categories: list[str] | None = Field(default=None, max_length=13)
     limit: int = Field(default=8, ge=1, le=20)
 
     @field_validator("query")
@@ -57,6 +59,18 @@ class SearchRequest(BaseModel):
             return None
         return value.strip() or None
 
+    @field_validator("shared_categories")
+    @classmethod
+    def validate_shared_categories(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        from app.services.shared_materials import shared_categories
+
+        allowed = set(shared_categories())
+        if len(value) != len(set(value)) or any(item not in allowed for item in value):
+            raise ValueError("共享素材分类无效或重复")
+        return value
+
 
 class EvidenceItem(BaseModel):
     evidence_id: str
@@ -65,6 +79,7 @@ class EvidenceItem(BaseModel):
     source_version: int
     source_kind: SourceKind
     title: str
+    source_url: str | None = None
     excerpt: str
     page_number: int | None
     section: str | None
@@ -88,6 +103,7 @@ class CitationResponse(BaseModel):
     chunk_id: UUID
     status: Literal["valid", "deleted", "missing"]
     title: str
+    source_url: str | None = None
     source_version: int
     excerpt: str | None = None
     page_number: int | None = None

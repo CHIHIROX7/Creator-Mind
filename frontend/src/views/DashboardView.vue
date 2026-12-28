@@ -67,7 +67,7 @@ onMounted(() => {
     <section class="workbench-lead" aria-labelledby="workbench-heading">
       <div class="lead-copy">
         <p class="section-marker"><span>创作工作台</span><span aria-hidden="true">/</span><span>01</span></p>
-        <h2 id="workbench-heading" class="editorial-title">今天，写一篇<br class="hidden sm:block" />站得住的文章</h2>
+        <h2 id="workbench-heading" class="editorial-title">从资料出发，<br class="hidden sm:block" />写出自己的文章</h2>
         <p class="lead-description">选好资料，写完草稿，再回头核对每个关键说法。</p>
         <div class="lead-actions">
           <RouterLink :to="{ name: 'creation' }" class="lead-primary">
@@ -128,7 +128,6 @@ onMounted(() => {
           <p class="section-marker"><span>常用入口</span><span aria-hidden="true">/</span><span>02</span></p>
           <h2 id="work-index-heading">从这里继续</h2>
         </div>
-        <p>选一个动作，接着往下做。</p>
       </div>
 
       <nav class="index-list" aria-label="常用操作">
@@ -142,19 +141,11 @@ onMounted(() => {
     </section>
 
     <section class="recent-manuscripts" aria-labelledby="recent-work-heading">
-      <div class="recent-work-head"><div><p class="section-marker">稿件架 / 03</p><h2 id="recent-work-heading">接着上次写</h2></div><RouterLink :to="{ name: 'works' }" class="ledger-all">全部作品 <AppIcon name="arrow" class="h-4 w-4" /></RouterLink></div>
+      <div class="recent-work-head"><div><h2 id="recent-work-heading">接着上次写</h2></div><RouterLink :to="{ name: 'works' }" class="ledger-all">全部作品 <AppIcon name="arrow" class="h-4 w-4" /></RouterLink></div>
       <p v-if="worksLoading" role="status" class="recent-work-empty">正在读取最近稿件…</p>
       <p v-else-if="worksFailed" role="status" class="recent-work-empty">最近稿件暂时无法读取，<RouterLink :to="{ name: 'works' }">去作品页重新查看</RouterLink>。</p>
       <div v-else-if="!recentWorks.length" class="recent-work-empty"><AppIcon name="works" class="h-6 w-6" /><p>还没有保存的稿件。写完第一篇后，在编辑器中点击“保存到作品”。</p><RouterLink :to="{ name: 'creation' }">去写第一篇</RouterLink></div>
       <div v-else class="recent-work-list"><RouterLink v-for="work in recentWorks" :key="work.id" :to="{ name: 'creation', query: { workId: work.id } }" class="recent-work-row"><AppIcon name="works" class="h-6 w-6" /><span class="min-w-0 flex-1"><strong>{{ work.title }}</strong><span>更新于 {{ new Date(work.updated_at).toLocaleDateString('zh-CN') }}</span></span><span class="recent-work-action">继续编辑<AppIcon name="arrow" class="h-4 w-4" /></span></RouterLink></div>
-    </section>
-    <section class="first-note" aria-label="使用提示">
-      <span class="first-note-mark" aria-hidden="true">A</span>
-      <div>
-        <h2>先把资料放进来</h2>
-        <p>导入你要参考的文章或文档。写作时可以按主题查找，生成后再逐条检查正文依据。</p>
-      </div>
-      <RouterLink :to="{ name: 'library' }" class="first-note-link">去素材库 <AppIcon name="arrow" class="h-4 w-4" /></RouterLink>
     </section>
   </div>
 </template>

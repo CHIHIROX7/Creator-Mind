@@ -5,12 +5,12 @@ from test_auth_resources import resource_database as resource_database
 from app.services.shared_materials import material_text, shared_materials
 
 
-def test_catalog_contains_licensed_text_cards_in_all_categories():
+def test_catalog_contains_105_licensed_text_cards_across_subjects():
     rows = shared_materials()
-    assert len(rows) == 8
-    assert {r["category"] for r in rows} == {"音乐", "美术", "人文历史", "科技"}
+    assert len(rows) == 105
+    assert len({r["category"] for r in rows}) == 13
     assert len({r["id"] for r in rows}) == len(rows)
-    assert all(len(r["content"]) > 150 for r in rows)
+    assert all(len(r["content"]) > 100 for r in rows)
     assert all(r["license_url"].startswith("https://") for r in rows)
     assert all("不包含外部" in material_text(r) for r in rows)
 

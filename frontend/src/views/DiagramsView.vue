@@ -13,12 +13,14 @@ import DraftStatus from '@/components/DraftStatus.vue'
 import { useLocalRecovery } from '@/composables/useLocalRecovery'
 import { rememberEditing } from '@/utils/editingHistory'
 import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
+import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 
 const route = useRoute()
 const kind = ref<DiagramInput['input_type']>('work')
 const template = ref<DiagramInput['template']>('auto')
 const focus = ref('')
+const sharedCategory = ref('')
 const selected = ref('')
 const works = ref<Work[]>([])
 const sources = ref<Source[]>([])
@@ -161,6 +163,7 @@ async function submit() {
   try {
     const result = await generateDiagram({
       input_type: kind.value, input_id: selected.value, template: template.value, focus: focus.value.trim(),
+      shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
     }, requestController.signal)
     if (!requestController.signal.aborted && version === generationId) {
       diagram.value = result
@@ -181,7 +184,7 @@ async function submit() {
   <div class="space-y-5">
     <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
     <header class="diagram-heading">
-      <p class="diagram-eyeline">图解工作台 / 步骤与时间</p><h2 class="text-2xl font-semibold">知识图解</h2>
+      <h2 class="text-2xl font-semibold">知识图解</h2>
       <p class="panel-caption">从一份内容提取步骤或事件，保存到创作项目，或导出图片。</p>
       <div v-if="diagram" class="mt-4 flex flex-wrap items-center gap-3"><button type="button" class="btn-primary" @click="saveOpen = true">{{ savedWorkId ? '保存修改' : '保存到作品' }}</button><span role="status" class="text-brand-700">{{ dirty ? '有未保存的图解' : saveMessage || '已保存' }}</span></div>
     </header>
@@ -215,6 +218,7 @@ async function submit() {
               class="flex-1" :class="template === t ? 'btn-primary' : 'btn-secondary'"
               :aria-pressed="template === t" :aria-label="({ auto: '自动判断', flowchart: '流程图', timeline: '时间线', outline: '内容脉络' }[t])" @click="template = t"><AppIcon v-if="t === 'flowchart'" name="diagram" class="h-6 w-6" /><svg v-else aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="h-6 w-6"><path d="M4 12h16M6 7v10M12 5v14M18 7v10" /></svg><strong>{{ ({ auto: '自动判断', flowchart: '流程图', timeline: '时间线', outline: '内容脉络' }[t]) }}</strong><span>{{ ({ auto: '由模型选择合适结构', flowchart: '梳理步骤与先后关系', timeline: '按事件的时间排列', outline: '提炼观点与知识要点' }[t]) }}</span></button>
           </div>
+          <SharedCategorySelect v-model="sharedCategory" :disabled="pending" />
           <label class="block">重点说明（可选）
             <textarea v-model="focus" class="mt-2 w-full rounded-lg border p-2" rows="3" maxlength="200" placeholder="例如：只关注项目里程碑" />
           </label>

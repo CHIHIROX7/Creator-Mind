@@ -37,7 +37,6 @@ const userInitial = computed(() => (auth.user?.display_name || auth.user?.userna
         <AppIcon name="menu" class="h-5 w-5" />
       </button>
       <div class="min-w-0">
-        <p class="header-context hidden sm:block">CREATORMIND <span>/</span> 工作空间</p>
         <h1 class="truncate text-xl font-semibold tracking-tight text-ink-950 sm:text-2xl">{{ pageTitle }}</h1>
       </div>
     </div>

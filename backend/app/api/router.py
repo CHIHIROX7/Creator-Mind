@@ -5,6 +5,7 @@ from app.api.routes import (
     article,
     auth,
     chat,
+    community,
     conversations,
     diagrams,
     guides,
@@ -34,3 +35,4 @@ api_router.include_router(guides.router)
 api_router.include_router(diagrams.router)
 
 api_router.include_router(shared_materials.router)
+api_router.include_router(community.router)

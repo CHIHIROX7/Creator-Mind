@@ -118,7 +118,7 @@ async def run_chat(
     chat_sources: list[dict] = []
 
     def respond(args: dict, trusted: Mapping[str, Any]) -> dict:
-        if body.use_sources:
+        if body.use_sources or body.include_shared:
             found = invoke_tool(
                 tools,
                 "search_materials",
@@ -174,6 +174,8 @@ async def run_chat(
             user_id,
             source_ids=body.source_ids if body.use_sources else [],
             mode=body.search_mode,
+            shared_categories=body.shared_categories,
+            include_shared=body.include_shared,
         )
     )
     search = tools["search_materials"]

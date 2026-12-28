@@ -181,6 +181,7 @@ class VerifySourcesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=30000)
     chunk_ids: list[UUID] = Field(min_length=1, max_length=20)
+    source_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=20)
 
 
 @router.post("/verify", dependencies=[CsrfProtected])
@@ -190,6 +191,8 @@ async def verify_sources(
     response.headers["Cache-Control"] = "no-store"
     if len(set(body.chunk_ids)) != len(body.chunk_ids):
         raise HTTPException(422, "引用片段不能重复")
+    if body.source_ids is not None and len(body.source_ids) != len(body.chunk_ids):
+        raise HTTPException(422, "素材编号与引用片段数量不一致")
     rows = await db.execute(
         select(SourceChunk.id, SourceChunk.content, SourceChunk.origin)
         .join(Source, Source.id == SourceChunk.source_id)
@@ -203,15 +206,23 @@ async def verify_sources(
         )
     )
     chunks = {row.id: row for row in rows}
-    if len(chunks) != len(body.chunk_ids):
+    resolved = {}
+    for index, key in enumerate(body.chunk_ids):
+        if key in chunks:
+            resolved[key] = (chunks[key].content, chunks[key].origin)
+        elif body.source_ids is not None:
+            citation = await resolve_citation(db, identity.user.id, body.source_ids[index], key)
+            if citation is not None and citation.status == "valid" and citation.excerpt:
+                resolved[key] = (citation.excerpt, citation.origin or "document")
+    if len(resolved) != len(body.chunk_ids):
         raise HTTPException(409, "部分证据已不可用，请重新检索后核对引用编号")
     # Preserve Writer numbering even when PostgreSQL returns rows in another order.
     sources = [
         dict(
             evidence_id=f"E{i}",
             source_kind="fact",
-            excerpt=chunks[key].content,
-            origin=chunks[key].origin,
+            excerpt=resolved[key][0],
+            origin=resolved[key][1],
         )
         for i, key in enumerate(body.chunk_ids, 1)
     ]

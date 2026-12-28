@@ -34,7 +34,7 @@ withDefaults(defineProps<{ mode: 'login' | 'register'; plain?: boolean }>(), { p
         <div class="auth-form"><slot /></div>
       </section>
     </div>
-    <footer class="auth-page-footer"><span>CreatorMind · 研究 / 写作 / 核对</span></footer>
+
   </main>
 </template>
 

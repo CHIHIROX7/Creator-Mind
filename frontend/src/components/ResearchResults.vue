@@ -7,6 +7,7 @@ interface Evidence {
   source_id: string
   chunk_id: string
   title: string
+  source_url?: string | null
   excerpt: string
   page_number?: number | null
   section?: string | null
@@ -46,6 +47,7 @@ const colors = { verified: 'text-emerald-800', partial: 'text-amber-800', not_ve
     <article v-for="item in sources" :id="`${prefix}-${item.evidence_id}`" :key="item.chunk_id"
              tabindex="-1" class="scroll-mt-4 rounded border p-3 target:border-blue-500">
       <strong>{{ item.evidence_id }} · {{ item.title }}</strong>
+      <a v-if="item.source_url" :href="item.source_url" target="_blank" rel="noopener noreferrer" class="ml-2 text-blue-700 underline">查看原网页 ↗</a>
       <span v-if="item.page_number != null"> · 第 {{ item.page_number }} 页</span>
       <span v-if="item.section"> · {{ item.section }}</span>
       <p v-if="item.origin === 'image_analysis'" class="text-amber-800">图片自动解析，请核对原图</p>

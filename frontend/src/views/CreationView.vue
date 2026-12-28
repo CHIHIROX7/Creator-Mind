@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, api, request, type Source } from '@/api/client'
 import ResearchResults from '@/components/ResearchResults.vue'
+import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
 import CreationJobs from '@/components/CreationJobs.vue'
 import ArticleAssistant from '@/components/ArticleAssistant.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -93,6 +94,7 @@ const audience = ref('普通读者')
 const length = ref(800)
 const mode = ref('keyword')
 const sourceId = ref('none')
+const sharedCategory = ref('')
 const materials = ref<Source[]>([])
 const materialsLoading = ref(false)
 const materialsError = ref('')
@@ -162,6 +164,7 @@ async function generate() {
       topic: title.value.trim(), format: format.value, audience: audience.value,
       length: length.value, use_sources: sourceId.value !== 'none',
       mode: mode.value, source_ids: sourceId.value && sourceId.value !== 'none' ? [sourceId.value] : null,
+      shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
     })
     if (previous?.body !== body) previous = { body, key: crypto.randomUUID() }
     const result = await request<Omit<Draft, 'status'> & { id: string; status: Draft['status'] | 'queued' | 'running' }>('/workflow/jobs', {
@@ -365,7 +368,7 @@ onBeforeUnmount(() => {
     <CreationJobs v-show="!focused" ref="jobs" :signal="controller.signal" @select="importJob" />
     <div class="grid items-start gap-6" :class="focused ? 'grid-cols-1' : 'xl:grid-cols-[320px_minmax(0,1fr)]'">
       <form v-show="!focused" class="writing-brief panel min-w-0 space-y-5 p-5 sm:p-6" @submit.prevent="generate">
-        <div class="brief-heading"><span class="brief-number">01 /</span><div><h3 class="text-base font-semibold text-ink-950">写作准备</h3><p>定主题，选资料，再起草。</p></div></div>
+        <div class="brief-heading"><span class="brief-number">01 /</span><div><h3 class="text-base font-semibold text-ink-950">写作准备</h3></div></div>
         <label for="article-title" class="block text-sm font-medium text-ink-700">创作主题
           <textarea id="article-title" v-model="title" rows="3" required minlength="2" maxlength="1000"
                     class="field mt-2 resize-y" placeholder="例如：青禾图书馆的开放与阅读活动"></textarea>
@@ -380,11 +383,12 @@ onBeforeUnmount(() => {
         </details>
         <label class="block text-sm text-ink-700">参考素材
           <select v-model="sourceId" aria-label="素材范围" :disabled="busy || materialsLoading" class="field mt-2">
-            <option value="none">不使用素材，直接写作</option>
+            <option value="none">不选个人素材（可使用共享素材）</option>
             <option value="">从全部可用素材中查找</option>
             <option v-for="item in materials" :key="item.id" :value="item.id">{{ item.title }}</option>
           </select>
         </label>
+        <SharedCategorySelect v-model="sharedCategory" :disabled="busy" />
         <label v-if="sourceId !== 'none'" class="block text-sm text-ink-700">查找方式
           <select v-model="mode" aria-label="检索方式" :disabled="busy" class="field mt-2">
             <option value="keyword">按关键词查找</option>
@@ -409,7 +413,7 @@ onBeforeUnmount(() => {
       <div class="min-w-0 space-y-5">
         <section class="manuscript-panel panel min-w-0 overflow-hidden" aria-label="文章正文">
           <div class="manuscript-header flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 px-5 py-4 sm:px-6">
-            <div class="flex flex-wrap items-center gap-3"><div><p class="manuscript-label">02 / 写作桌</p><h3 class="text-base font-semibold text-ink-950">文章正文</h3></div><button type="button" class="btn-secondary text-xs" :aria-pressed="focused" @click="focused = !focused">{{ focused ? '返回创作设置' : '专注编辑' }}</button></div>
+            <div class="flex flex-wrap items-center gap-3"><div><h3 class="text-base font-semibold text-ink-950">文章正文</h3></div><button type="button" class="btn-secondary text-xs" :aria-pressed="focused" @click="focused = !focused">{{ focused ? '返回创作设置' : '专注编辑' }}</button></div>
             <div class="manuscript-file-actions flex flex-wrap gap-2">
               <button type="button" class="btn-primary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy || saving" @click="saveWork">{{ saving ? '正在保存…' : workId ? '保存修改' : '保存到作品' }}</button>
               <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="copyArticle"><AppIcon name="works" class="h-4 w-4" />复制正文</button>

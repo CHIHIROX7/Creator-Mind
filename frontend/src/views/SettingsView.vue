@@ -36,7 +36,7 @@ function cancelClose() { closing.value = false; password.value = ''; confirmatio
 
 <template>
   <div class="settings-room">
-    <header class="settings-heading"><div><p>个人空间 / 账号设置</p><h2>把工作台设成你的样子。</h2><span>个人资料、登录安全与账号管理。</span></div><AppIcon name="settings" class="settings-symbol" /></header>
+    <header class="settings-heading"><div><h2>把工作台设成你的样子。</h2></div><AppIcon name="settings" class="settings-symbol" /></header>
     <p v-if="error" role="alert" class="rounded-xl bg-rose-50 p-4 text-rose-700">{{ error }}</p>
     <p v-if="message" role="status" class="rounded-xl bg-brand-50 p-4 text-brand-800">{{ message }}</p>
     <div class="settings-grid">
@@ -49,7 +49,7 @@ function cancelClose() { closing.value = false; password.value = ''; confirmatio
         <p class="settings-help">PNG、JPEG、WebP · 最大 2 MiB。头像将裁切为正方形。</p>
         <form class="profile-form" @submit.prevent="run(() => auth.saveProfile(name), '昵称已保存。')"><label for="profile-name">昵称</label><input id="profile-name" v-model="name" maxlength="60" :disabled="pending" placeholder="留空则显示登录账号" /><button class="btn-primary" :disabled="pending">{{ pending ? '正在保存…' : '保存资料' }}</button></form>
       </section>
-      <div class="settings-security"><div class="security-heading"><span class="settings-number">02 / 账号安全</span><button type="button" class="connection-check" :disabled="app.healthLoading" @click="app.fetchHealth"><span :class="{ online: app.isOnline }"></span>{{ app.healthLoading ? '检查中…' : app.isOnline ? '连接正常 · 重新检查' : '连接中断 · 重试' }}</button></div><PasswordForm /><p class="settings-help">修改密码后，其他登录会失效；当前浏览器保持登录。</p></div>
+      <div class="settings-security"><div class="security-heading"><span class="settings-number">02 / 账号安全</span><button type="button" class="connection-check" :disabled="app.healthLoading" @click="app.fetchHealth"><span :class="{ online: app.isOnline }"></span>{{ app.healthLoading ? '检查中…' : app.isOnline ? '连接正常 · 重新检查' : '连接中断 · 重试' }}</button></div><PasswordForm /></div>
     </div>
     <section class="account-closure panel" aria-labelledby="closure-title"><div><p class="settings-number">03 / 账号管理</p><h3 id="closure-title">注销账号</h3><p>注销会永久删除账号、作品、对话与记忆，并使全部登录失效。请先下载需要保留的内容，并在素材库删除所有原文件。唯一可用账号不能注销。</p></div><button v-if="!closing" type="button" class="closure-trigger" :disabled="pending" @click="closing = true">申请注销</button>
       <form v-if="closing" class="closure-form" @submit.prevent="run(() => auth.closeAccount(password, confirmation), '')"><label for="closure-password">当前密码<input id="closure-password" v-model="password" type="password" autocomplete="current-password" required maxlength="128" :disabled="pending" /></label><label for="closure-confirmation">输入“注销账号”确认<input id="closure-confirmation" v-model="confirmation" required autocomplete="off" :disabled="pending" /></label><div class="closure-actions"><RouterLink :to="{ name: 'library' }" class="btn-secondary">先管理素材</RouterLink><button type="button" class="btn-secondary" :disabled="pending" @click="cancelClose">取消</button><button type="submit" class="closure-trigger" :disabled="pending || confirmation !== '注销账号' || !password">{{ pending ? '正在处理…' : '确认永久注销' }}</button></div></form>

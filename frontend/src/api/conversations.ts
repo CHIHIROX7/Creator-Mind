@@ -27,6 +27,8 @@ export interface ChatRequest {
   use_sources: boolean
   source_ids: string[] | null
   search_mode: 'keyword' | 'semantic'
+  include_shared?: boolean
+  shared_categories?: string[] | null
 }
 
 export interface ChatEvidence {

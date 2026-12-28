@@ -32,6 +32,7 @@ class GuideRequest(BaseModel):
     card_count: int = Field(default=3, ge=3, le=5)
     retrieval_scope: Literal["library", "web", "mixed"] = "library"
     mode: Literal["keyword", "semantic"] = "keyword"
+    shared_categories: list[str] | None = Field(default=None, max_length=13)
 
     @field_validator("audience")
     @classmethod
@@ -82,6 +83,7 @@ class GuideCardRetryRequest(BaseModel):
     audience: str = Field(default="普通读者", min_length=1, max_length=100)
     retrieval_scope: Literal["library", "web", "mixed"] = "library"
     mode: Literal["keyword", "semantic"] = "keyword"
+    shared_categories: list[str] | None = Field(default=None, max_length=13)
     question: str = Field(min_length=4, max_length=300)
     paragraph_index: int = Field(ge=0)
 
@@ -163,6 +165,7 @@ async def build_card(
     work_id: UUID,
     search_query: str = "",
     retrieval_scope: Literal["library", "web", "mixed"] = "library",
+    shared_categories: list[str] | None = None,
 ) -> GuideCard:
     try:
         evidence = []
@@ -175,6 +178,8 @@ async def build_card(
                     context=paragraph_text[:1000],
                     mode=mode,
                     source_ids=source_ids,
+                    include_shared=True,
+                    shared_categories=shared_categories,
                     limit=5,
                 ),
             )
@@ -332,6 +337,7 @@ async def generate_guide(
                 source_ids=body.source_ids,
                 retrieval_scope=body.retrieval_scope,
                 work_id=work.id,
+                shared_categories=body.shared_categories,
             )
         )
 
@@ -372,4 +378,5 @@ async def retry_guide_card(
         work_id=work.id,
         search_query=body.search_query,
         retrieval_scope=body.retrieval_scope,
+        shared_categories=body.shared_categories,
     )

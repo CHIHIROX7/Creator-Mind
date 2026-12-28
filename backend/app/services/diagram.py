@@ -13,6 +13,7 @@ from app.core.errors import ApiError
 from app.models.source import SourceChunk
 from app.schemas.diagram import Diagram, DiagramNode, DiagramRequest, Evidence, Generated
 from app.schemas.source import SearchRequest
+from app.retrieval.service import search_sources
 from app.services.llm import ModelError, generate_text
 from app.services.source_storage import get_owned_source
 
@@ -92,8 +93,16 @@ async def read_input(db: AsyncSession, user_id: UUID, body: DiagramRequest):
                     label += f"第 {row.page_number} 页"
                 parts.append((f"{label} · 片段 {row.ordinal + 1}", row.content, row.id))
 
+    shared = await search_sources(
+        db, user_id,
+        SearchRequest(
+            query=(body.focus.strip() or title)[:1000], mode="keyword",
+            source_ids=[], include_shared=True,
+            shared_categories=body.shared_categories, limit=3,
+        ),
+    )
     evidence = []
-    remaining = LIMIT
+    remaining = LIMIT - 2400
     for location, text, chunk_id in parts:
         if not remaining or len(evidence) == 100:
             break
@@ -103,6 +112,16 @@ async def read_input(db: AsyncSession, user_id: UUID, body: DiagramRequest):
                 id=f"E{len(evidence) + 1}", location=location, excerpt=excerpt, chunk_id=chunk_id
             )
         )
+        remaining -= len(excerpt)
+    remaining = LIMIT - sum(len(item.excerpt) for item in evidence)
+    for hit in shared.evidence:
+        if not remaining or len(evidence) == 100:
+            break
+        excerpt = hit.excerpt[:min(remaining, 1800)]
+        evidence.append(Evidence(
+            id=f"E{len(evidence) + 1}", location=f"共享素材 · {hit.title}",
+            excerpt=excerpt, chunk_id=hit.chunk_id, source_url=hit.source_url,
+        ))
         remaining -= len(excerpt)
     if not evidence:
         raise ApiError(409, "NO_EVIDENCE", "没有可用的正文或索引片段")

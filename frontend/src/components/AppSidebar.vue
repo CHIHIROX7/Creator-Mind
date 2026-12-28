@@ -21,6 +21,7 @@ const navItems = [
   { name: 'diagrams', description: '可编辑的流程与时间线', label: '知识图解', icon: 'diagram' },
   { name: 'guide', description: '问题、解释与依据', label: '互动导读', icon: 'guide' },
   { name: 'library', description: '文件、原文与来源', label: '素材库', icon: 'library' },
+  { name: 'community', description: '发现与分享好作品', label: '作品广场', icon: 'library' },
   { name: 'conversations', description: '与创作角色讨论', label: '创作对话', icon: 'chat' },
 ] as const
 </script>
@@ -47,7 +48,7 @@ const navItems = [
     </div>
 
     <div class="sidebar-nav-wrap">
-      <p class="sidebar-caption">你的创作空间 <span aria-hidden="true">/</span></p>
+      <p class="sidebar-caption">创作空间</p>
       <nav class="sidebar-nav">
         <RouterLink
           v-for="item in navItems"
@@ -58,7 +59,7 @@ const navItems = [
           @click="$emit('close')"
         >
           <span class="nav-icon-box"><AppIcon :name="item.icon" class="sidebar-link-icon h-5 w-5" /></span>
-          <span class="min-w-0 flex-1"><span class="nav-label">{{ item.label }}</span><span class="nav-description">{{ item.description }}</span></span>
+          <span class="min-w-0 flex-1 nav-label">{{ item.label }}</span>
           <span v-if="(route.name === item.name || (item.name === 'works' && route.name === 'project-detail'))" class="sidebar-current-dot" aria-hidden="true"></span>
         </RouterLink>
       </nav>
@@ -74,7 +75,6 @@ const navItems = [
         <AppIcon name="settings" class="h-5 w-5" />
         <span>账号设置</span>
       </RouterLink>
-      <p class="sidebar-footer-note">资料 <span>→</span> 草稿 <span>→</span> 核对</p>
     </div>
   </aside>
 </template>
