@@ -81,7 +81,7 @@ onBeforeUnmount(() => { mounted = false; password.value = ''; if (timer) clearTi
       <button v-if="auth.status === 'logoutUncertain'" type="button" class="btn-primary mt-5 w-full" @click="auth.logout">重试退出</button>
       <p v-if="auth.status === 'loggingOut'" class="mt-5 text-sm text-ink-500">正在确认服务端退出…</p>
       <div class="mt-7 border-t border-ink-100 pt-5 text-xs leading-6 text-ink-500">
-        <p>首次使用或忘记密码，请联系账号维护人员。</p>
+        <a href="/register" class="text-brand-700">注册新账号</a> · 忘记密码请联系管理员
         <p class="mt-2">草稿请及时复制保存，刷新页面或退出后会清除。</p>
       </div>
     </section>

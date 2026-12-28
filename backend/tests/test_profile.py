@@ -1,5 +1,6 @@
 import base64
 from io import BytesIO
+from uuid import uuid4
 
 import pytest
 from PIL import Image
@@ -7,7 +8,7 @@ from test_auth_resources import client_for, seed_user
 from test_auth_resources import resource_database as resource_database
 
 from app.core.errors import ApiError
-from app.models import Source, User
+from app.models import CreationJob, Source, User
 from app.services import profile
 
 
@@ -67,6 +68,12 @@ async def test_close_account_checks_password_and_removes_only_owner(
 ):
     owner, token = await seed_user(resource_database, "close_owner")
     other, other_token = await seed_user(resource_database, "close_other")
+    async with resource_database() as db, db.begin():
+        jobs = [
+            CreationJob(user_id=u.id, request_id=uuid4(), payload={"topic": "草稿"})
+            for u in (owner, other)
+        ]
+        db.add_all(jobs)
     async with client_for(token) as client:
         body = {"current_password": "wrong", "confirmation": "注销账号"}
         assert (await client.post("/api/v1/auth/close-account", json=body)).status_code == 400
@@ -106,6 +113,8 @@ async def test_close_account_checks_password_and_removes_only_owner(
     async with resource_database() as db:
         assert await db.get(User, owner.id) is None
         assert await db.get(User, other.id) is not None
+        assert await db.get(CreationJob, jobs[0].id) is None
+        assert await db.get(CreationJob, jobs[1].id) is not None
     async with client_for(other_token) as client:
         assert (await client.get("/api/v1/works")).json() == []
         result = await client.post("/api/v1/auth/close-account", json=body)

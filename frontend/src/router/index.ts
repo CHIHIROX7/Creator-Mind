@@ -7,6 +7,7 @@ import { safeRedirect } from './redirect'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
+    { path: '/register', name: 'register', component: () => import('@/views/AccountsView.vue'), meta: { title: '注册' } },
     {
       path: '/login',
       name: 'login',
@@ -18,6 +19,7 @@ const router = createRouter({
       component: AppLayout,
       meta: { requiresAuth: true },
       children: [
+        { path: 'accounts', name: 'accounts', component: () => import('@/views/AccountsView.vue'), props: { admin: true }, meta: { title: '账号管理' } },
         {
           path: '',
           name: 'dashboard',
@@ -87,6 +89,8 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && !auth.authenticated && auth.status !== 'unavailable' && auth.status !== 'unknown') {
     return { name: 'login', query: { redirect: safeRedirect(to.fullPath, router) } }
   }
+  if (to.name === 'accounts' && auth.user?.role !== 'admin') return { name: 'dashboard' }
+  if (to.name === 'register' && auth.authenticated) return { name: 'dashboard' }
   if (to.name === 'login' && auth.authenticated) return safeRedirect(to.query.redirect, router)
 })
 

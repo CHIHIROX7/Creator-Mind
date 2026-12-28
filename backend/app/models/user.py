@@ -14,6 +14,7 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    role: Mapped[str] = mapped_column(String(10), default="user", server_default="user")
     username: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
     display_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
     avatar_data: Mapped[str | None] = mapped_column(Text, nullable=True)

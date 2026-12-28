@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, api, request, type Source } from '@/api/client'
 import ResearchResults from '@/components/ResearchResults.vue'
+import CreationJobs from '@/components/CreationJobs.vue'
 import ArticleAssistant from '@/components/ArticleAssistant.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
@@ -129,23 +130,50 @@ async function loadMaterials() {
   }
 }
 
+const jobs = ref<InstanceType<typeof CreationJobs>>()
+let previous: { body: string; key: string } | undefined
+
+async function importJob(id: string) {
+  if (busy.value || controller.signal.aborted) return
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await request<Draft & { topic: string }>('/workflow/jobs/' + id,
+      { signal: controller.signal }, { private: true })
+    if (controller.signal.aborted || !result.draft) return
+    if (editor.value?.getText().trim() && !window.confirm('替换当前正文并作为新草稿打开？')) return
+    workId.value = undefined
+    title.value = result.topic
+    applyDraft(result)
+    if (result.error_message) error.value = userMessage(result.error_message)
+  } catch (e) {
+    if (!controller.signal.aborted) error.value = e instanceof Error ? e.message : '导入失败'
+  } finally { busy.value = false }
+}
+
 async function generate() {
   if (busy.value || controller.signal.aborted) return
-  if (editor.value?.getText().trim() && !window.confirm('新文章将替换当前正文，继续吗？')) return
+  if (editor.value?.getText().trim() && !window.confirm('保留当前正文，另建一个创作任务？')) return
   busy.value = true
   error.value = ''
   exportMessage.value = ''
   try {
-    const result = await request<Draft>('/workflow/create', {
-      method: 'POST', signal: controller.signal,
-      body: JSON.stringify({
-        topic: title.value.trim(), format: format.value, audience: audience.value,
-        length: length.value, use_sources: sourceId.value !== 'none',
-        mode: mode.value, source_ids: sourceId.value && sourceId.value !== 'none' ? [sourceId.value] : null,
-      }),
+    const body = JSON.stringify({
+      topic: title.value.trim(), format: format.value, audience: audience.value,
+      length: length.value, use_sources: sourceId.value !== 'none',
+      mode: mode.value, source_ids: sourceId.value && sourceId.value !== 'none' ? [sourceId.value] : null,
+    })
+    if (previous?.body !== body) previous = { body, key: crypto.randomUUID() }
+    const result = await request<Omit<Draft, 'status'> & { id: string; status: Draft['status'] | 'queued' | 'running' }>('/workflow/jobs', {
+      method: 'POST', signal: controller.signal, body, headers: { 'Idempotency-Key': previous.key },
     }, { private: true })
+    previous = undefined
     if (!controller.signal.aborted) {
-      if (result.draft) applyDraft(result)
+      if (result.id) void jobs.value?.refresh(0)
+      if (result.draft && editor.value?.isEmpty && (result.status === 'completed' || result.status === 'failed')) {
+        workId.value = undefined
+        applyDraft({ ...result, status: result.status })
+      }
       if (result.status === 'failed') error.value = userMessage(result.error_message || '生成失败，请重试。')
     }
   } catch (err) {
@@ -334,6 +362,7 @@ onBeforeUnmount(() => {
       <p v-if="recovered" role="status" class="mt-3 text-sm text-brand-700">已恢复上次登录时保留的草稿。</p>
     </div>
 
+    <CreationJobs v-show="!focused" ref="jobs" :signal="controller.signal" @select="importJob" />
     <div class="grid items-start gap-6" :class="focused ? 'grid-cols-1' : 'xl:grid-cols-[320px_minmax(0,1fr)]'">
       <form v-show="!focused" class="writing-brief panel min-w-0 space-y-5 p-5 sm:p-6" @submit.prevent="generate">
         <div class="brief-heading"><span class="brief-number">01 /</span><div><h3 class="text-base font-semibold text-ink-950">写作准备</h3><p>定主题，选资料，再起草。</p></div></div>
@@ -389,7 +418,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <EditorToolbar :editor="editor" />
-          <div v-if="busy" class="generation-banner" role="status"><span class="draft-spinner" aria-hidden="true"></span><div><strong>正在整理这篇草稿</strong><p>完成后会填入正文，并显示资料与核查结果。</p></div></div>
+          <div v-if="busy" class="generation-banner" role="status"><span class="draft-spinner" aria-hidden="true"></span><div><strong>正在整理这篇草稿</strong><p>提交后可在“我的创作任务”查看进度和导入正文。</p></div></div>
           <div class="manuscript-editor">
             <div class="draft-paper">
               <div class="paper-running-head"><label class="article-name-field" for="article-name"><span>文章名称</span><input id="article-name" v-model="title" type="text" maxlength="255" placeholder="点击输入文章名称" autocomplete="off" /></label><span>正文稿</span></div>

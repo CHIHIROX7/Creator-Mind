@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.routes import (
+    accounts,
     article,
     auth,
     chat,
@@ -8,6 +9,7 @@ from app.api.routes import (
     diagrams,
     guides,
     health,
+    jobs,
     shared_materials,
     sources,
     workflow,
@@ -16,6 +18,8 @@ from app.api.routes import (
 )
 
 api_router = APIRouter()
+api_router.include_router(accounts.router)
+api_router.include_router(jobs.router)
 api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(conversations.router)

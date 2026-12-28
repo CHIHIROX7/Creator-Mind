@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 
@@ -13,6 +14,7 @@ defineEmits<{
 const route = useRoute()
 
 const navItems = [
+  ...(useAuthStore().user?.role === 'admin' ? [{ name: 'accounts', description: '账号与访问权限', label: '账号管理', icon: 'settings' } as const] : []),
   { name: 'dashboard', description: '从这里继续创作', label: '工作台', icon: 'home' },
   { name: 'creation', description: '主题、草稿与编辑', label: '文章创作', icon: 'write' },
   { name: 'works', description: '创作项目与保存的作品', label: '我的作品', icon: 'works' },

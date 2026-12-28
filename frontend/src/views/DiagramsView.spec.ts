@@ -9,7 +9,10 @@ const routeState = vi.hoisted(() => ({ current: null as null | { query: Record<s
 const query = vi.hoisted(() => ({} as Record<string, string>))
 vi.mock('vue-router', async () => { const { reactive } = await import('vue'); routeState.current = reactive({ query }); return { useRoute: () => routeState.current, onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() } })
 vi.mock('@/api/works', () => ({ worksApi: { list: async () => [{ id: 'w', title: '作品标题' }] } }))
-vi.mock('@/api/diagrams', async importOriginal => ({ ...await importOriginal<typeof import('@/api/diagrams')>(), generateDiagram: vi.fn() }))
+vi.mock('@/api/diagrams', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/diagrams')>(),
+  generateDiagram: vi.fn(),
+}))
 vi.mock('@/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/client')>(),
   api: { listSources: async () => [

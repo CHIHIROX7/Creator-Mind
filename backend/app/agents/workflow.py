@@ -77,6 +77,7 @@ def execute_workflow(
     context: str | None = None,
     execution_context: WorkflowContext | None = None,
     classifier: IntentClassifier = classify_intent,
+    progress: Callable[[str], None] | None = None,
 ) -> CreationState:
     """Classify a request and route it through the allowlisted MVP workflow.
 
@@ -159,6 +160,8 @@ def execute_workflow(
                     ),
                 )
             state["current_step"] = "research"
+            if progress:
+                progress("research")
             research = _run_tool(
                 tools,
                 "search_materials",
@@ -169,6 +172,8 @@ def execute_workflow(
             state["retrieved_sources"] = sources
 
             state["current_step"] = "writer"
+            if progress:
+                progress("writer")
             writing = _run_tool(
                 tools,
                 "write_draft",
@@ -185,6 +190,8 @@ def execute_workflow(
             state["draft"] = draft
 
             state["current_step"] = "verification"
+            if progress:
+                progress("verification")
             verification = _verification_result(tools, draft, sources, trusted_context)
             state.update(
                 status="completed",

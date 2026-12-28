@@ -292,3 +292,143 @@ async def test_research_only_returns_selected_owned_evidence(resource_database):
         assert (await client.post(path, json=stale)).status_code == 409
     async with client_for(other_token) as client:
         assert (await client.post(path, json=body)).status_code == 409
+
+async def test_account_lifecycle(resource_database, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.api.routes import accounts
+    from app.services import auth_rate_limit
+
+    monkeypatch.setattr(accounts, "check_login", AsyncMock())
+    monkeypatch.setattr(auth_rate_limit, "check_login", AsyncMock())
+    monkeypatch.setattr(auth_rate_limit, "record_success", AsyncMock())
+    admin, token = await seed_user(resource_database, "owner")
+    async with resource_database() as db, db.begin():
+        (await db.get(User, admin.id)).role = "admin"
+    data = {"username": "NewUser", "password": "test-only-valid-password"}
+    path = "/api/v1/admin/users"
+    register = "/api/v1/auth/register"
+    async with client_for(token) as root:
+        assert (await root.post(register, json=data | {"role": "admin"})).status_code == 422
+        created = await root.post(register, json=data)
+        assert created.status_code == 201
+        assert created.json()["role"] == "user"
+        assert (await root.post(register, json=data)).status_code == 409
+        url = path + "/" + created.json()["id"]
+        assert (await root.post(path, json=data | {"username": "another"})).status_code == 201
+        assert len((await root.get(path)).json()) == 3
+        async with client_for(generate_token()) as user:
+            login = await user.post("/api/v1/auth/login", json=data)
+            assert login.status_code == 200
+            assert (await user.get(path)).status_code == 403
+            assert (await root.patch(url, json={"is_active": False})).status_code == 200
+            assert (await user.get("/api/v1/auth/me")).status_code == 401
+            assert (await root.patch(url, json={"is_active": True})).status_code == 200
+            assert (await user.get("/api/v1/auth/me")).status_code == 401
+            assert (
+                await root.patch(url, json={"password": "another-long-password"})
+            ).status_code == 200
+
+
+async def test_job_lifecycle(resource_database, monkeypatch):
+    import asyncio
+    from unittest.mock import Mock
+
+    from app.api.routes import jobs, workflow
+    from app.services.creation_jobs import execute_job
+
+    _, token = await seed_user(resource_database, "author")
+    _, other = await seed_user(resource_database, "visitor")
+    send = Mock()
+    monkeypatch.setattr(jobs.create_article, "apply_async", send)
+    path = "/api/v1/workflow/jobs"
+    headers = {"Idempotency-Key": str(uuid4())}
+    data = {"topic": "青禾图书馆"}
+    async with client_for(token) as client, client_for(other) as stranger:
+        a, b = await asyncio.gather(
+            *(client.post(path, json=data, headers=headers) for _ in range(2))
+        )
+        assert a.status_code == b.status_code == 202
+        assert a.json()["id"] == b.json()["id"]
+        send.assert_called_once()
+        job_id = a.json()["id"]
+        url = path + "/" + job_id
+        assert (await stranger.get(url)).status_code == 404
+        assert (await stranger.get(path)).json() == []
+        assert (await stranger.post(url + "/retry?attempt=1")).status_code == 404
+        assert (await stranger.post(path, json=data, headers=headers)).json()["id"] != job_id
+        assert (
+            await client.post(path, json={"topic": "不同主题"}, headers=headers)
+        ).status_code == 409
+        writer = Mock(side_effect=RuntimeError("secret"))
+        monkeypatch.setattr(workflow, "write_draft", writer)
+        async with resource_database() as db:
+            await execute_job(db, UUID(job_id), 1)
+        failed = (await client.get(url)).json()
+        assert failed["status"] == "failed" and "secret" not in failed["error_message"]
+        assert (await client.post(url + "/retry?attempt=1")).status_code == 202
+        assert (await client.post(url + "/retry?attempt=1")).status_code == 409
+        writer.side_effect = None
+        writer.return_value = {"draft": "青禾图书馆已开放。"}
+        for attempt in (1, 2, 2):
+            async with resource_database() as db:
+                await execute_job(db, UUID(job_id), attempt)
+        result = (await client.get(url)).json()
+        assert result["status"] == "completed" and result["draft"] == "青禾图书馆已开放。"
+        assert writer.call_count == 2
+        assert len((await client.get(path)).json()) == 1
+
+
+async def test_queue_failure_and_stale_attempt(resource_database, monkeypatch):
+    from unittest.mock import Mock
+
+    from app.api.routes import jobs
+    from app.models import CreationJob
+
+    _, token = await seed_user(resource_database, "queuecheck")
+    send = Mock(side_effect=ConnectionError("private details"))
+    monkeypatch.setattr(jobs.create_article, "apply_async", send)
+    path = "/api/v1/workflow/jobs"
+    async with client_for(token) as client:
+        result = await client.post(
+            path, json={"topic": "网络中断"}, headers={"Idempotency-Key": str(uuid4())}
+        )
+        assert result.json()["status"] == "failed"
+        assert "private details" not in result.text
+        url = path + "/" + result.json()["id"]
+        send.side_effect = None
+        assert (await client.post(url + "/retry?attempt=1")).json()["status"] == "queued"
+        async with resource_database() as db, db.begin():
+            job = await db.get(CreationJob, UUID(result.json()["id"]))
+            job.updated_at = datetime.now(UTC) - timedelta(hours=2)
+        expired = (await client.get(url)).json()
+        assert expired["status"] == "failed" and "超时" in expired["error_message"]
+        assert expired["attempt"] == 2
+
+
+async def test_cancel_only_owned_queued_attempt(resource_database, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from app.api.routes import jobs
+    from app.services import creation_jobs
+
+    _, token = await seed_user(resource_database, "author")
+    _, other = await seed_user(resource_database, "visitor")
+    monkeypatch.setattr(jobs.create_article, "apply_async", Mock())
+    generate = AsyncMock()
+    monkeypatch.setattr(creation_jobs, "run_creation", generate)
+    path = "/api/v1/workflow/jobs"
+    async with client_for(token) as client, client_for(other) as stranger:
+        result = await client.post(
+            path, json={"topic": "撤销测试"}, headers={"Idempotency-Key": str(uuid4())}
+        )
+        job_id = result.json()["id"]
+        url = f"{path}/{job_id}/cancel?attempt="
+        assert (await stranger.post(url + "1")).status_code == 404
+        assert (await client.post(url + "2")).status_code == 409
+        for _ in range(2):
+            assert (await client.post(url + "1")).json()["status"] == "cancelled"
+        async with resource_database() as db:
+            await creation_jobs.execute_job(db, UUID(job_id), 1)
+        generate.assert_not_awaited()
+        assert (await client.get(path)).json()[0]["status"] == "cancelled"

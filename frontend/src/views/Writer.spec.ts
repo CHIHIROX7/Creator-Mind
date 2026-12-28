@@ -33,7 +33,7 @@ it.each(['模型密钥无效，请检查后端配置。', '模型账户余额不
       await view.get('#article-title').setValue('天文')
       await view.get('form').trigger('submit')
       await flushPromises()
-      expect(request).toHaveBeenCalledWith('/workflow/create', expect.objectContaining({
+      expect(request).toHaveBeenCalledWith('/workflow/jobs', expect.objectContaining({
         method: 'POST', body: expect.stringContaining('"topic":"天文"'),
       }), { private: true })
       expect(view.get('.ProseMirror').text()).toBe('<b>科普正文</b>')

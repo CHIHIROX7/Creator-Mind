@@ -33,9 +33,11 @@ async def init_user(db: AsyncSession, username: str, password: str) -> User:
     encoded = await hash_password(password)
     async with db.begin():
         await db.execute(select(func.pg_advisory_xact_lock(INIT_USER_LOCK_KEY)))
-        if await db.scalar(select(User.id).limit(1)) is not None:
+        if await db.scalar(select(User.id).where(User.role == "admin").limit(1)) is not None:
             raise AuthCommandError("账号已存在，拒绝再次初始化。")
-        user = User(username=username, password_hash=encoded, is_active=True, auth_version=1)
+        user = User(
+            role="admin", username=username, password_hash=encoded, is_active=True, auth_version=1
+        )
         db.add(user)
         await db.flush()
     return user
@@ -89,7 +91,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = _SafeArgumentParser(description="本机账号管理；密码只能通过隐藏输入提供。")
     commands = parser.add_subparsers(dest="command", required=True)
     for command, help_text in (
-        ("init-user", "初始化唯一账号"),
+        ("init-user", "初始化管理员"),
         ("reset-password", "重置密码并撤销该账号的全部会话"),
     ):
         subparser = commands.add_parser(command, help=help_text)

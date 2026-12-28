@@ -11,6 +11,7 @@ class UserOut(BaseModel):
 
     id: UUID
     username: str
+    role: str = "user"
     display_name: str | None = None
     avatar_data: str | None = None
 

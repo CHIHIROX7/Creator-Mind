@@ -142,3 +142,30 @@ it('copies the edited article and confirms before replacing existing text', asyn
     else Reflect.deleteProperty(navigator, 'clipboard')
   }
 })
+
+it('restores a queued article after reopening and imports the evidence with its draft', async () => {
+  const job = { id: 'job-1', topic: '青禾图书馆', attempt: 1, status: 'queued' }
+  const done = { ...job, ...completed, has_draft: true }
+  vi.mocked(request).mockResolvedValueOnce(job).mockResolvedValueOnce([job])
+    .mockResolvedValueOnce([done]).mockResolvedValueOnce(done)
+  const first = mount(CreationView)
+  try {
+    await flushPromises()
+    await first.get('#article-title').setValue(job.topic)
+    await first.get('form').trigger('submit')
+    await flushPromises()
+    expect(first.text()).toContain('排队中')
+  } finally { first.unmount() }
+  const view = mount(CreationView)
+  try {
+    await flushPromises()
+    const button = (name: string) => view.findAll('button').find(b => b.text() === name)!
+    await button('我的创作任务').trigger('click')
+    await flushPromises()
+    await button('导入正文').trigger('click')
+    await flushPromises()
+    expect(view.get('.ProseMirror').text()).toContain(completed.draft)
+    expect(view.get('blockquote').text()).toContain(source.excerpt)
+    expect(view.text()).toContain('有证据支持')
+  } finally { view.unmount(); useAuthStore().$dispose() }
+})

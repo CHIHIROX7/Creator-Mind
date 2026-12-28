@@ -3,6 +3,7 @@
 from app.models.auth_session import AuthSession
 from app.models.conversation import Conversation, Message
 from app.models.conversation_memory import AgentMemory, ConversationSummary
+from app.models.job import CreationJob
 from app.models.source import Source, SourceChunk
 from app.models.user import User
 from app.models.work import Project, Work
@@ -11,6 +12,7 @@ __all__ = [
     "AgentMemory",
     "AuthSession",
     "Conversation",
+    "CreationJob",
     "ConversationSummary",
     "Message",
     "Source",

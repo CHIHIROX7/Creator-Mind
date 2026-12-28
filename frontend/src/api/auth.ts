@@ -1,6 +1,6 @@
 import { request } from './client'
 
-export interface AuthUser { id: string; username: string; display_name?: string | null; avatar_data?: string | null }
+export interface AuthUser { id: string; username: string; role?: 'admin' | 'user'; display_name?: string | null; avatar_data?: string | null }
 export interface IdentityResponse { user: AuthUser; session: { expires_at: string } }
 export interface AuthResponse extends IdentityResponse { csrf_token: string; csrf_expires_at: string }
 export interface CsrfResponse { csrf_token: string; expires_at: string }
