@@ -37,6 +37,12 @@ const router = createRouter({
           meta: { title: '文章创作' },
         },
         {
+          path: 'diagrams',
+          name: 'diagrams',
+          component: () => import('@/views/DiagramsView.vue'),
+          meta: { title: '知识图解' },
+        },
+        {
           path: 'works',
           name: 'works',
           component: () => import('@/views/WorksView.vue'),
