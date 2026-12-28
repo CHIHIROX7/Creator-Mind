@@ -49,6 +49,12 @@ const router = createRouter({
           meta: { title: '我的作品' },
         },
         {
+          path: 'projects/:projectId',
+          name: 'project-detail',
+          component: () => import('@/views/WorksView.vue'),
+          meta: { title: '创作项目' },
+        },
+        {
           path: 'guide',
           name: 'guide',
           component: () => import('@/views/GuideView.vue'),

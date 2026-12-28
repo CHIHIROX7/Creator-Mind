@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
+import { fontFamilies, fontSizes } from '@/utils/editorTypography'
 
 const props = defineProps<{ editor?: Editor }>()
 const revision = ref(0)
@@ -19,6 +20,11 @@ function changeHeading(event: Event) {
   if (value === 'paragraph') props.editor?.chain().focus().setParagraph().run()
   else props.editor?.chain().focus().setHeading({ level: Number(value) as 1 | 2 | 3 }).run()
 }
+const typography = computed(() => { void revision.value; return props.editor?.getAttributes('textStyle') || {} })
+function setStyle(attribute: string, event: Event) {
+  const value = (event.target as HTMLInputElement).value || null
+  props.editor?.chain().focus().setMark('textStyle', { [attribute]: value }).run()
+}
 const groups = [
   [
     { label: '撤销', key: 'undo', run: (e: Editor) => e.chain().focus().undo().run() },
@@ -27,6 +33,7 @@ const groups = [
   [
     { label: '加粗', key: 'bold', run: (e: Editor) => e.chain().focus().toggleBold().run() },
     { label: '斜体', key: 'italic', run: (e: Editor) => e.chain().focus().toggleItalic().run() },
+    { label: '下划线', key: 'underline', run: (e: Editor) => e.chain().focus().toggleMark('underline').run() },
     { label: '删除线', key: 'strike', run: (e: Editor) => e.chain().focus().toggleStrike().run() },
     { label: '行内代码', key: 'code', run: (e: Editor) => e.chain().focus().toggleCode().run() },
   ],
@@ -62,6 +69,14 @@ const statistics = computed(() => {
         <option value="paragraph">正文</option><option value="1">一级标题</option><option value="2">二级标题</option><option value="3">三级标题</option>
       </select>
     </label>
+    <div class="typography-controls tool-group">
+      <span class="tool-group-label">字体样式 · 选中文字后设置，也可先设置再输入</span>
+      <label>字体<select aria-label="字体" :value="typography.fontFamily || ''" :disabled="!editor" @change="setStyle('fontFamily', $event)"><option v-for="font in fontFamilies" :key="font.value" :value="font.value">{{ font.label }}</option></select></label>
+      <label>字号<select aria-label="字号" :value="typography.fontSize || ''" :disabled="!editor" @change="setStyle('fontSize', $event)"><option value="">默认</option><option v-for="size in fontSizes" :key="size" :value="size + 'px'">{{ size }} px</option></select></label>
+      <label>文字颜色<input type="color" aria-label="文字颜色" :value="typography.color || '#353a45'" :disabled="!editor" @input="setStyle('color', $event)" /></label>
+      <label>高亮<input type="color" aria-label="文字高亮" :value="typography.backgroundColor || '#fff1a8'" :disabled="!editor" @input="setStyle('backgroundColor', $event)" /></label>
+      <button type="button" :disabled="!editor" @mousedown.prevent @click="editor?.chain().focus().setMark('textStyle', { backgroundColor: null }).run()">取消高亮</button>
+    </div>
     <div v-for="(group, index) in tools" :key="index" class="tool-group">
       <span class="tool-group-label">{{ ['历史', '文字', '结构'][index] }}</span>
       <button v-for="tool in group" :key="tool.key" type="button" :aria-label="tool.label"
@@ -74,6 +89,10 @@ const statistics = computed(() => {
 </template>
 
 <style scoped>
+.typography-controls { flex-basis:100%; }
+.typography-controls label { display:flex; align-items:center; gap:0.5rem; margin:0.2rem 0.6rem 0.2rem 0; color:#52694a; font-size:1.0625rem; }
+.typography-controls select { min-height:2.75rem; max-width:100%; padding:0.35rem 0.6rem; border:1px solid #c8d7bf; border-radius:0.4rem; background:white; font-size:1.0625rem; }
+.typography-controls input[type=color] { width:2.8rem; height:2.75rem; padding:0.25rem; background:white; border:1px solid #c8d7bf; border-radius:0.4rem; cursor:pointer; }
 .writing-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; padding: 0.85rem 1rem; border-bottom: 1px solid #d9e2de; background: #f5f8f6; }
 .paragraph-select { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: #56665e; font-size: 1.0625rem; }
 .paragraph-select select { max-width: 100%; min-height: 2.75rem; padding: 0.35rem 0.5rem; border: 1px solid #c8d7cf; border-radius: 0.45rem; background: white; color: #183f38; font-size: 1.0625rem; }

@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -57,7 +58,16 @@ class WorkPayload(BaseModel):
     def validate_snapshot(self):
         if self.kind == "article":
             if self.data is not None:
-                raise ValueError("文章不接受图解或导读数据")
+                doc = self.data.get("doc")
+                if (
+                    set(self.data) != {"doc"}
+                    or not isinstance(doc, dict)
+                    or doc.get("type") != "doc"
+                    or not isinstance(doc.get("content"), list)
+                ):
+                    raise ValueError("文章排版需提供有效的富文本文档")
+                if len(json.dumps(self.data, ensure_ascii=False)) > 500_000:
+                    raise ValueError("文章排版数据过大")
         else:
             if self.data is None:
                 raise ValueError("缺少可编辑作品数据")

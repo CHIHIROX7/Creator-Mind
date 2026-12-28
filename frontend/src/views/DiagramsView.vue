@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
 import { api, ApiError, type Source } from '@/api/client'
@@ -9,6 +9,9 @@ import DiagramEditor from '@/components/DiagramEditor.vue'
 import DiagramPreview from '@/components/DiagramPreview.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
 import { useAuthStore } from '@/stores/auth'
+import DraftStatus from '@/components/DraftStatus.vue'
+import { useLocalRecovery } from '@/composables/useLocalRecovery'
+import { rememberEditing } from '@/utils/editingHistory'
 import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 
@@ -27,6 +30,7 @@ const error = ref('')
 const savedWorkId = ref<string>()
 const projectId = ref<string | null>(null)
 const savedSnapshot = ref('')
+const activeNode = ref(Number(route.query.nodeIndex) || 0)
 const saveMessage = ref('')
 const dirty = computed(() => !!diagram.value && JSON.stringify(diagram.value) !== savedSnapshot.value)
 const { open: saveOpen, leaving, finish } = useUnsavedWork(() => dirty.value)
@@ -37,6 +41,7 @@ function saved(result: Work) {
   diagram.value = result.data as Diagram
   savedSnapshot.value = JSON.stringify(diagram.value)
   saveMessage.value = '图解已保存到作品，可从作品库继续编辑。'
+  localDraft.archived()
   finish(true)
 }
 const source = computed(() => sources.value.find(s => s.id === selected.value))
@@ -66,8 +71,22 @@ function reset() {
   finish(false)
   selected.value = focus.value = error.value = ''
 }
+const ownerId = useAuthStore().user?.id || ''
+const localDraft = useLocalRecovery(`diagram:${route.query.savedWorkId || route.query.workId || route.query.sourceId || 'new'}`, () => {
+  if (!diagram.value) return null
+  rememberEditing(ownerId, savedWorkId.value, activeNode.value, `节点 ${activeNode.value + 1}`)
+  return { diagram: diagram.value, savedWorkId: savedWorkId.value, projectId: projectId.value, nodeIndex: activeNode.value }
+}, async value => {
+  if (!value.diagram?.nodes?.length || !Array.isArray(value.diagram.evidence)) throw new Error('invalid draft')
+  diagram.value = value.diagram
+  savedWorkId.value = value.savedWorkId
+  projectId.value = value.projectId
+  activeNode.value = value.nodeIndex || 0
+  await nextTick()
+  document.querySelectorAll<HTMLElement>('.diagram-node')[activeNode.value]?.scrollIntoView?.({ block: 'center' })
+}, () => !loading.value && !pending.value)
 const unsubscribe = useAuthStore().onPrivateReset(reset)
-onBeforeUnmount(() => { unsubscribe(); reset() })
+onBeforeUnmount(() => { localDraft.flush(); unsubscribe(); reset() })
 
 async function load(type: DiagramInput['input_type'], id = '') {
   const version = ++loadId
@@ -120,6 +139,8 @@ async function loadSaved(id: string) {
     savedWorkId.value = result.id
     projectId.value = result.project_id ?? null
     savedSnapshot.value = JSON.stringify(diagram.value)
+    await nextTick()
+    document.querySelectorAll<HTMLElement>('.diagram-node')[activeNode.value]?.scrollIntoView?.({ block: 'center' })
   } catch (e) { if (version === loadId) error.value = e instanceof Error ? e.message : '图解读取失败' }
   finally { if (version === loadId) loading.value = false }
 }
@@ -145,7 +166,7 @@ async function submit() {
       diagram.value = result
       savedWorkId.value = undefined
       savedSnapshot.value = ''
-      projectId.value = work.value?.project_id ?? null
+      projectId.value = work.value?.project_id ?? (typeof route.query.projectId === 'string' ? route.query.projectId : null)
       saveMessage.value = ''
     }
   } catch (e) {
@@ -158,6 +179,7 @@ async function submit() {
 
 <template>
   <div class="space-y-5">
+    <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
     <header class="diagram-heading">
       <p class="diagram-eyeline">图解工作台 / 步骤与时间</p><h2 class="text-2xl font-semibold">知识图解</h2>
       <p class="panel-caption">从一份内容提取步骤或事件，保存到创作项目，或导出图片。</p>
@@ -206,14 +228,14 @@ async function submit() {
       <div v-if="diagram" class="diagram-workspace min-w-0">
         <p class="diagram-provenance">当前图解来源：{{ diagram.source_title }}<span v-if="diagram.input_type !== kind || diagram.input_id !== selected"> · 来源选择已变化，当前预览保留上一份图解，请重新生成。</span></p>
         <DiagramPreview :diagram="diagram" />
-        <DiagramEditor :diagram="diagram" :key="diagram.input_id" />
+        <DiagramEditor @focusin="activeNode = Math.max(0, Array.from($el.querySelectorAll('.diagram-node')).indexOf(($event.target as HTMLElement).closest('.diagram-node')))" :diagram="diagram" :key="diagram.input_id" />
       </div>
       <section v-else class="diagram-empty panel">
         <div class="diagram-template-sketch" :class="{ 'is-timeline': template === 'timeline', 'is-pending': pending }" aria-hidden="true"><span></span><i></i><span></span><i></i><span></span></div><p class="diagram-eyeline">{{ pending ? '正在整理原文与证据' : '从文字，到图解' }}</p><h3>{{ pending ? '图解正在准备中…' : '让步骤和事件，一眼看清。' }}</h3><p>选择文章或素材，先生成{{ template === 'flowchart' ? '流程图' : '时间线' }}。<br />拖动节点整理顺序，再回查依据、导出成图。</p><div class="drag-explainer"><span aria-hidden="true">⠿</span>生成后，拖住节点手柄调整顺序；也可用上下键。</div><div class="diagram-empty-steps"><span>01 / 选择内容</span><span>02 / 整理节点</span><span>03 / 核对并导出</span></div>
       </section>
     </div>
     <SourcePreview v-if="original" :source="original" @close="original = undefined" />
-    <SaveWorkDialog v-if="saveOpen && diagram" :payload="savePayload" :work-id="savedWorkId" :leaving="leaving" @saved="saved" @cancel="finish(false)" @discard="finish(true)" />
+    <SaveWorkDialog v-if="saveOpen && diagram" :payload="savePayload" :work-id="savedWorkId" :leaving="leaving" @saved="saved" @cancel="finish(false)" @discard="localDraft.discard(); finish(true)" />
   </div>
 </template>
 

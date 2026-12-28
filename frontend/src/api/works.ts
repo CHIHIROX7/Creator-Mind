@@ -1,13 +1,14 @@
 import { request } from './client'
 import type { Diagram } from './diagrams'
 import type { GuideCard } from './guides'
+import type { JSONContent } from '@tiptap/vue-3'
 
 export interface SavedGuide { work_id: string; cards: GuideCard[]; needs_review: boolean[] }
 export interface Project { id: string; title: string; created_at: string }
 export interface WorkDetails {
   project_id?: string | null
   kind?: 'article' | 'diagram' | 'guide'
-  data?: Diagram | SavedGuide | null
+  data?: Diagram | SavedGuide | { doc: JSONContent } | null
 }
 export interface WorkPayload extends WorkDetails { title: string; content: string }
 

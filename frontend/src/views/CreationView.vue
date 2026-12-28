@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import StarterKit from '@tiptap/starter-kit'
+import { TextStyle, Underline } from '@/utils/editorTypography'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, api, request, type Source } from '@/api/client'
 import ResearchResults from '@/components/ResearchResults.vue'
@@ -12,6 +13,9 @@ import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
 import { worksApi, type Work } from '@/api/works'
 import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
+import DraftStatus from '@/components/DraftStatus.vue'
+import { useLocalRecovery } from '@/composables/useLocalRecovery'
+import { rememberEditing } from '@/utils/editingHistory'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -22,12 +26,16 @@ const recovered = drafts.takeCreation(userId)
 const title = ref(recovered?.title ?? '')
 const workId = ref(recovered?.workId)
 const saveOpen = ref(false)
-const projectId = ref<string | null>(null)
+const projectId = ref<string | null>(typeof route?.query.projectId === 'string' ? route.query.projectId : null)
+const draftReady = ref(false)
+const revision = ref(0)
 const saving = ref(false)
 const focused = ref(false)
 
 const editor = useEditor({
-  extensions: [StarterKit],
+  extensions: [StarterKit, TextStyle, Underline],
+  onUpdate: () => { revision.value++ },
+  onSelectionUpdate: () => { revision.value++ },
   content: recovered?.content ?? '',
   editorProps: {
     attributes: {
@@ -35,6 +43,40 @@ const editor = useEditor({
     },
   },
 })
+
+const showEditorHint = computed(() => {
+  revision.value
+  const content = editor.value?.getJSON().content
+  return !!editor.value?.isEmpty && content?.length === 1 && content[0].type === 'paragraph'
+})
+
+const localDraft = useLocalRecovery(`article:${recovered?.workId || route?.query.workId || 'new:' + (route?.query.projectId || '')}`, () => {
+  revision.value
+  if (!editor.value || (editor.value.isEmpty && !title.value.trim())) return null
+  rememberEditing(userId, workId.value, editor.value.state.selection.from, `正文第 ${editor.value.state.doc.resolve(editor.value.state.selection.from).index(0) + 1} 段`)
+  return { title: title.value, content: editor.value.getJSON(), workId: workId.value, projectId: projectId.value, cursor: editor.value.state.selection.from, format: format.value, audience: audience.value, length: length.value, mode: mode.value, sourceId: sourceId.value }
+}, async value => {
+  if (!value.content || value.content.type !== 'doc' || typeof value.title !== 'string') throw new Error('invalid draft')
+  title.value = value.title
+  format.value = value.format || format.value
+  audience.value = value.audience || audience.value
+  length.value = value.length || length.value
+  mode.value = value.mode || mode.value
+  sourceId.value = value.sourceId || sourceId.value
+  workId.value = value.workId
+  projectId.value = value.projectId
+  editor.value?.commands.setContent(value.content)
+  await nextTick()
+  editor.value?.commands.setTextSelection(Math.min(Math.max(1, value.cursor || 1), editor.value.state.doc.content.size))
+  scrollToEditingPosition()
+}, () => draftReady.value)
+
+function scrollToEditingPosition() {
+  if (!editor.value) return
+  const node = editor.value.view.domAtPos(editor.value.state.selection.from).node
+  const element = node instanceof Element ? node : node.parentElement
+  element?.closest('p, h1, h2, h3, li')?.scrollIntoView?.({ block: 'center' })
+}
 
 interface Draft {
   status: 'completed' | 'failed'
@@ -142,6 +184,7 @@ function savedWork(work: Work) {
   projectId.value = work.project_id ?? null
   saveOpen.value = false
   exportMessage.value = '已保存到我的作品'
+  localDraft.archived()
 }
 
 function downloadArticle() {
@@ -178,7 +221,7 @@ async function openRequestedWork() {
     title.value = work.title
     workId.value = work.id
     projectId.value = work.project_id ?? null
-    editor.value?.commands.setContent({
+    editor.value?.commands.setContent(work.data && 'doc' in work.data ? work.data.doc : {
       type: 'doc',
       content: paragraphs(work.content).map(text => ({
         type: 'paragraph',
@@ -198,9 +241,14 @@ async function openRequestedWork() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   void loadMaterials()
-  void openRequestedWork()
+  await openRequestedWork()
+  if (controller.signal.aborted) return
+  const cursor = Number(route?.query.cursor)
+  if (Number.isInteger(cursor) && cursor > 0 && editor.value) editor.value.commands.setTextSelection(Math.min(cursor, editor.value.state.doc.content.size))
+  if (cursor > 0) scrollToEditingPosition()
+  draftReady.value = true
 })
 
 function downloadFormattedArticle() {
@@ -272,6 +320,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="creation-studio space-y-6" :class="{ 'focus-writing': focused }">
+    <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
     <div class="creation-heading">
       <div>
         <h2>先把主题定下来。</h2>
@@ -343,15 +392,14 @@ onBeforeUnmount(() => {
           <div v-if="busy" class="generation-banner" role="status"><span class="draft-spinner" aria-hidden="true"></span><div><strong>正在整理这篇草稿</strong><p>完成后会填入正文，并显示资料与核查结果。</p></div></div>
           <div class="manuscript-editor">
             <div class="draft-paper">
-              <div class="paper-running-head"><span>{{ title.trim() || '未命名文章' }}</span><span>正文稿</span></div>
-              <div class="relative">
-                <div v-if="editor?.isEmpty" class="paper-placeholder" aria-hidden="true"><AppIcon name="write" class="h-7 w-7" /><p>第一段，从这里开始。</p><span>可以直接落笔，也可以在左侧设定主题后生成草稿。</span></div>
+              <div class="paper-running-head"><label class="article-name-field" for="article-name"><span>文章名称</span><input id="article-name" v-model="title" type="text" maxlength="255" placeholder="点击输入文章名称" autocomplete="off" /></label><span>正文稿</span></div>
+              <div class="paper-body" :class="{ 'show-editor-hint': showEditorHint }">
                 <EditorContent :editor="editor" />
               </div>
               <div class="paper-ending" aria-hidden="true"><span></span><AppIcon name="works" class="h-4 w-4" /><span></span></div>
             </div>
           </div>
-          <p class="manuscript-save-note border-t border-ink-100 px-5 py-3 text-xs leading-5 text-ink-500 sm:px-6">作品保存、复制正文和 TXT 下载仅保留文字；保留标题、列表等排版请导出 HTML。未保存的编辑内容在刷新或退出后会清除。</p>
+          <p class="manuscript-save-note border-t border-ink-100 px-5 py-3 text-xs leading-5 text-ink-500 sm:px-6">作品保存会保留正文与字体排版；复制正文和 TXT 下载仅保留文字，带排版的文件请导出 HTML。编辑草稿自动保存在此浏览器，正式归档请保存到作品。</p>
         </section>
         <p v-if="exportMessage" role="status" class="px-1 text-sm text-brand-700">{{ exportMessage }}</p>
         <section v-if="applied" class="panel p-5 sm:p-6" aria-label="生成结果">
@@ -365,7 +413,7 @@ onBeforeUnmount(() => {
         <p class="px-1 text-xs leading-6 text-ink-500">发布前请人工核对关键事实和引用，核查结果仅作为辅助。</p>
       </div>
     </div>
-    <SaveWorkDialog v-if="saveOpen" :payload="{ title: title.trim() || '未命名文章', content: editor?.getText().trim() || '', project_id: projectId, kind: 'article' }" :work-id="workId" @saved="savedWork" @cancel="saveOpen = false" />
+    <SaveWorkDialog v-if="saveOpen" :payload="{ title: title.trim() || '未命名文章', content: editor?.getText().trim() || '', project_id: projectId, kind: 'article', data: { doc: editor?.getJSON() || { type: 'doc', content: [] } } }" :work-id="workId" @saved="savedWork" @cancel="saveOpen = false" />
   </div>
 </template>
 
@@ -457,12 +505,18 @@ onBeforeUnmount(() => {
 .manuscript-editor { padding:clamp(0.75rem,2.5vw,2.5rem); background:#edf2e9; }
 .draft-paper { max-width:52rem; margin:0 auto; border:1px solid #dce3d4; border-left:4px solid #d1dcc8; background:white; box-shadow:0 5px 0 #dce5d6,0 10px 25px -18px #29402650; }
 .paper-running-head { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin:0 clamp(1rem,3vw,2.5rem); padding:1rem 0; border-bottom:1px solid #e4e9de; color:#829078; font-size:1rem; }
-.paper-running-head > span:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.article-name-field { display:flex; flex:1; min-width:0; flex-direction:column; gap:0.4rem; }
+.article-name-field > span { font-size:1rem; color:#829078; }
+.article-name-field input { width:100%; min-width:0; padding:0.55rem 0.7rem; border:1px solid #cfddc4; border-radius:0.4rem; background:#fbfdf8; color:#36512d; font-family:'Songti SC',SimSun,serif; font-size:1.4rem; line-height:1.5; }
+.article-name-field input:focus { outline:2px solid #90b47a; outline-offset:2px; background:#fff; }
+.article-name-field input::placeholder { color:#93a28a; }
 .paper-running-head > span:last-child { flex-shrink:0; }
 .manuscript-editor :deep(.tiptap) { min-height:28rem; padding:1.75rem clamp(1rem,3vw,2.5rem); line-height:1.9; }
-.paper-placeholder { position:absolute; top:2rem; left:clamp(1rem,3vw,2.5rem); right:1rem; color:#a1af96; pointer-events:none; }
-.paper-placeholder > p { margin:1rem 0 0.5rem; font-family:'Songti SC',SimSun,serif; font-size:1.6rem; color:#7f9373; }
-.paper-placeholder > span { display:block; max-width:28rem; line-height:1.8; font-size:1.125rem; }
+.paper-body.show-editor-hint :deep(.tiptap:not(:focus-within) > p:first-child::before) {
+  content:'在这里开始写作，也可以在左侧设定主题生成草稿。';
+  float:left; height:0; max-width:100%; color:#91a286; pointer-events:none;
+  font-size:1.125rem; font-weight:400; line-height:inherit;
+}
 .paper-ending { display:flex; gap:0.65rem; align-items:center; justify-content:center; padding:1.5rem; color:#bccab1; }
 .paper-ending > span { width:2rem; height:1px; background:#d8e1d0; }
 .manuscript-save-note { background:#fbfcf9; line-height:1.7; }

@@ -52,12 +52,12 @@ const navItems = [
           :key="item.name"
           :to="{ name: item.name }"
           class="sidebar-link"
-          :class="route.name === item.name ? 'sidebar-link-active' : ''"
+          :class="(route.name === item.name || (item.name === 'works' && route.name === 'project-detail')) ? 'sidebar-link-active' : ''"
           @click="$emit('close')"
         >
           <span class="nav-icon-box"><AppIcon :name="item.icon" class="sidebar-link-icon h-5 w-5" /></span>
           <span class="min-w-0 flex-1"><span class="nav-label">{{ item.label }}</span><span class="nav-description">{{ item.description }}</span></span>
-          <span v-if="route.name === item.name" class="sidebar-current-dot" aria-hidden="true"></span>
+          <span v-if="(route.name === item.name || (item.name === 'works' && route.name === 'project-detail'))" class="sidebar-current-dot" aria-hidden="true"></span>
         </RouterLink>
       </nav>
     </div>

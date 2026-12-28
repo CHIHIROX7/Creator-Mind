@@ -1,4 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -52,6 +54,12 @@ describe('interactive knowledge guide', () => {
   })
 
   async function openGuide() {
+    localStorage.clear()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.user = { id: 'guide-test', username: 'guide' }
+    auth.status = 'authenticated'
     vi.spyOn(api, 'listSources').mockResolvedValue([source])
     vi.spyOn(worksApi, 'list').mockResolvedValue([{
       id: 'work-1', title: '青禾图书馆', content: '第一段。\n\n第二段介绍开放时间。',
@@ -61,7 +69,7 @@ describe('interactive knowledge guide', () => {
     await router.push({ name: 'guide' })
     await router.isReady()
     wrapper = mount(GuideView, {
-      global: { plugins: [router], stubs: { SourcePreview: true } },
+      global: { plugins: [pinia, router], stubs: { SourcePreview: true } },
     })
     await flushPromises()
     return wrapper

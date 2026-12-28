@@ -6,6 +6,10 @@ import { api, type Source } from '@/api/client'
 import { guidesApi, type GuideCard, type GuideRequest, type GuideVerification } from '@/api/guides'
 import { worksApi, type Work, type SavedGuide } from '@/api/works'
 import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
+import DraftStatus from '@/components/DraftStatus.vue'
+import { useLocalRecovery } from '@/composables/useLocalRecovery'
+import { useAuthStore } from '@/stores/auth'
+import { rememberEditing } from '@/utils/editingHistory'
 import AppIcon from '@/components/AppIcon.vue'
 import GuideWelcome from '@/components/GuideWelcome.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
@@ -51,6 +55,7 @@ function savedGuide(work: Work) {
   savedTitle.value = work.title
   saveOpen.value = false
   message.value = '导读已保存到作品，可从项目中继续阅读和编辑。'
+  localDraft.archived()
 }
 
 const statusLabels = {
@@ -117,8 +122,6 @@ async function load() {
     }
   } catch (err) {
     sourceError.value = errorText(err, '素材列表暂时无法读取；仍可使用文章内容生成导读。')
-  } finally {
-    loading.value = false
   }
   if (typeof route.query.savedWorkId === 'string') {
     try {
@@ -135,9 +138,11 @@ async function load() {
       savedWorkId.value = saved.id
       savedProjectId.value = saved.project_id ?? null
       savedTitle.value = saved.title
+      await nextTick()
+      jumpToCard(Math.min(Math.max(0, Number(route.query.cardIndex) || 0), cards.value.length - 1))
     } catch (err) { error.value = errorText(err, '导读读取失败，请重试。') }
   }
-
+  loading.value = false
 }
 
 function toDisplayCard(result: GuideCard): DisplayCard {
@@ -184,7 +189,7 @@ async function generate() {
     cards.value = response.cards.map(toDisplayCard)
     savedWorkId.value = undefined
     savedTitle.value = ''
-    savedProjectId.value = works.value.find(work => work.id === workId.value)?.project_id ?? null
+    savedProjectId.value = works.value.find(work => work.id === workId.value)?.project_id ?? (typeof route.query.projectId === 'string' ? route.query.projectId : null)
     if (response.status === 'failed') error.value = '导读卡生成失败；可在失败卡片上单独重试。'
     else if (response.status === 'partial') message.value = '部分卡片未生成，已保留其他结果。'
   } catch (err) {
@@ -336,11 +341,29 @@ function downloadGuide() {
   message.value = '导读 Markdown 已下载。'
 }
 
+const ownerId = useAuthStore().user?.id || ''
+const localDraft = useLocalRecovery(`guide:${route.query.savedWorkId || route.query.workId || 'new:' + (route.query.projectId || '')}`, () => {
+  if (!cards.value.length) return null
+  rememberEditing(ownerId, savedWorkId.value, activeCardIndex.value, `问题卡 ${activeCardIndex.value + 1}`)
+  return { workId: workId.value, cards: cards.value.map(card => ({ result: card.result, explanation: card.explanation, editing: card.editing, needsReview: card.needsReview })), active: activeCardIndex.value, savedWorkId: savedWorkId.value, projectId: savedProjectId.value, title: savedTitle.value }
+}, async value => {
+  if (!Array.isArray(value.cards) || !value.cards.length || !value.cards.every(card => card.result && Array.isArray(card.result.evidence))) throw new Error('invalid draft')
+  workId.value = value.workId
+  await nextTick()
+  cards.value = value.cards.map(card => ({ ...toDisplayCard(card.result), ...card }))
+  activeCardIndex.value = value.active || 0
+  savedWorkId.value = value.savedWorkId
+  savedProjectId.value = value.projectId
+  savedTitle.value = value.title
+  await nextTick()
+  jumpToCard(activeCardIndex.value)
+}, () => !loading.value && !generating.value)
 watch(() => route.query.savedWorkId, load, { immediate: true })
 </script>
 
 <template>
   <div class="space-y-6">
+    <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
     <header class="guide-heading"><div><p class="guide-eyeline">阅读工作台 / 互动导读</p><h2>从文章里，找到值得追问的问题。</h2><p class="guide-heading-description">提炼问题，结合资料解释，再核对每个关键说法。</p></div><div class="guide-heading-mark" aria-hidden="true"><AppIcon name="guide" class="h-9 w-9" /></div></header>
     <p v-if="loadError" role="alert" class="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{{ loadError }}</p>
 
@@ -519,7 +542,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
                   </button>
                 </div>
 
-                <details v-if="card.result.explanation" class="guide-disclosure mt-4">
+                <details v-if="card.result.explanation" class="guide-disclosure mt-4" :open="card.editing || undefined">
                   <summary><span>深入解释</span><svg aria-hidden="true" viewBox="0 0 20 20" class="guide-chevron"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
                   <div v-if="card.editing" class="mt-4 space-y-3">
                     <textarea v-model="card.explanation" rows="6" class="field" aria-label="编辑导读解释"></textarea>

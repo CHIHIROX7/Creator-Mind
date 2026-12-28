@@ -115,3 +115,39 @@ async def test_projects_are_private_and_require_csrf(resource_database):
         assert (
             await client.patch(f"/api/v1/works/projects/{project['id']}", json={"title": "越权"})
         ).status_code == 404
+
+
+async def test_article_typography_roundtrip(resource_database):
+    _, token = await seed_user(resource_database, "rich_article_owner")
+    doc = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "彩色正文",
+                        "marks": [
+                            {
+                                "type": "textStyle",
+                                "attrs": {
+                                    "fontFamily": "SimSun, serif",
+                                    "fontSize": "24px",
+                                    "color": "#224466",
+                                },
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    async with client_for(token) as client:
+        response = await client.post(
+            "/api/v1/works", json={"title": "排版文章", "content": "彩色正文", "data": {"doc": doc}}
+        )
+        assert response.status_code == 201, response.text
+        saved = response.json()
+        restored = (await client.get(f"/api/v1/works/{saved['id']}")).json()
+        assert restored["data"]["doc"] == doc

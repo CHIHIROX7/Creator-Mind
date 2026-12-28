@@ -42,7 +42,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', closeSidebarOnEscape
       <main class="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         <RouterView v-slot="{ Component, route: currentRoute }">
           <Transition name="view" mode="out-in">
-            <component :is="Component" :key="currentRoute.name" />
+            <component :is="Component" :key="currentRoute.fullPath" />
           </Transition>
         </RouterView>
       </main>
