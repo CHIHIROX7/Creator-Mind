@@ -15,7 +15,7 @@ const route = useRoute()
 const navItems = [
   { name: 'dashboard', description: '从这里继续创作', label: '工作台', icon: 'home' },
   { name: 'creation', description: '主题、草稿与编辑', label: '文章创作', icon: 'write' },
-  { name: 'works', description: '保存的文章与导读', label: '我的作品', icon: 'works' },
+  { name: 'works', description: '创作项目与保存的作品', label: '我的作品', icon: 'works' },
   { name: 'diagrams', description: '可编辑的流程与时间线', label: '知识图解', icon: 'diagram' },
   { name: 'guide', description: '问题、解释与依据', label: '互动导读', icon: 'guide' },
   { name: 'library', description: '文件、原文与来源', label: '素材库', icon: 'library' },

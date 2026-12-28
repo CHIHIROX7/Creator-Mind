@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { api, type Source } from '@/api/client'
 import { guidesApi, type GuideCard, type GuideRequest, type GuideVerification } from '@/api/guides'
-import { worksApi, type Work } from '@/api/works'
+import { worksApi, type Work, type SavedGuide } from '@/api/works'
+import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import GuideWelcome from '@/components/GuideWelcome.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
@@ -39,6 +40,18 @@ const loadError = ref('')
 const sourceError = ref('')
 const error = ref('')
 const message = ref('')
+const savedWorkId = ref<string>()
+const savedProjectId = ref<string | null>(null)
+const saveOpen = ref(false)
+const savedTitle = ref('')
+const guideSnapshot = computed<SavedGuide>(() => ({ work_id: workId.value, cards: cards.value.map(card => card.result), needs_review: cards.value.map(card => card.needsReview) }))
+function savedGuide(work: Work) {
+  savedWorkId.value = work.id
+  savedProjectId.value = work.project_id ?? null
+  savedTitle.value = work.title
+  saveOpen.value = false
+  message.value = '导读已保存到作品，可从项目中继续阅读和编辑。'
+}
 
 const statusLabels = {
   verified: '有证据支持',
@@ -85,7 +98,7 @@ async function load() {
   loadError.value = ''
   sourceError.value = ''
   try {
-    works.value = await worksApi.list()
+    works.value = (await worksApi.list()).filter(work => !work.kind || work.kind === 'article')
     const requestedWork = typeof route.query.workId === 'string' ? route.query.workId : ''
     workId.value = works.value.some(work => work.id === requestedWork)
       ? requestedWork
@@ -107,6 +120,24 @@ async function load() {
   } finally {
     loading.value = false
   }
+  if (typeof route.query.savedWorkId === 'string') {
+    try {
+      const saved = await worksApi.get(route.query.savedWorkId)
+      if (saved.kind !== 'guide' || !saved.data) throw new Error('这份作品不是互动导读。')
+      const snapshot = saved.data as SavedGuide
+      if (!works.value.some(work => work.id === snapshot.work_id)) {
+        try { works.value.push(await worksApi.get(snapshot.work_id)) }
+        catch { message.value = '原文章不可用，仍可查看与编辑已保存的导读；原文定位和重试可能不可用。' }
+      }
+      workId.value = snapshot.work_id
+      await nextTick()
+      cards.value = snapshot.cards.map((card, index) => ({ ...toDisplayCard(card), needsReview: snapshot.needs_review[index] }))
+      savedWorkId.value = saved.id
+      savedProjectId.value = saved.project_id ?? null
+      savedTitle.value = saved.title
+    } catch (err) { error.value = errorText(err, '导读读取失败，请重试。') }
+  }
+
 }
 
 function toDisplayCard(result: GuideCard): DisplayCard {
@@ -151,6 +182,9 @@ async function generate() {
   try {
     const response = await guidesApi.generate(payload)
     cards.value = response.cards.map(toDisplayCard)
+    savedWorkId.value = undefined
+    savedTitle.value = ''
+    savedProjectId.value = works.value.find(work => work.id === workId.value)?.project_id ?? null
     if (response.status === 'failed') error.value = '导读卡生成失败；可在失败卡片上单独重试。'
     else if (response.status === 'partial') message.value = '部分卡片未生成，已保留其他结果。'
   } catch (err) {
@@ -302,7 +336,7 @@ function downloadGuide() {
   message.value = '导读 Markdown 已下载。'
 }
 
-onMounted(load)
+watch(() => route.query.savedWorkId, load, { immediate: true })
 </script>
 
 <template>
@@ -411,7 +445,7 @@ onMounted(load)
             <h3 class="mt-4 text-lg font-semibold text-ink-900">正在读取你的作品</h3>
             <p class="mt-1 text-sm text-ink-500">马上就可以选择文章和参考资料。</p>
           </div>
-          <GuideWelcome v-else-if="!works.length" key="no-works" :has-work="false" />
+          <GuideWelcome v-else-if="!works.length && !cards.length" key="no-works" :has-work="false" />
           <div v-else-if="generating" key="generating" class="guide-empty panel" role="status" aria-live="polite">
             <span class="guide-empty-mark"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-6 w-6 animate-spin"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".24" stroke-width="2.5" /><path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" /></svg></span>
             <h3 class="mt-4 text-lg font-semibold text-ink-900">正在生成互动导读</h3>
@@ -424,9 +458,10 @@ onMounted(load)
               <div class="min-w-0">
                 <p class="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">导读已准备好</p>
                 <h3 class="mt-1 truncate text-lg font-semibold text-ink-950">{{ works.find(item => item.id === workId)?.title }}</h3>
-                <p class="mt-1 text-sm text-ink-500">卡片编辑只保留在当前页面，复制或下载可保存结果。</p>
+                <p class="mt-1 text-sm text-ink-500">可保存到创作项目，之后继续阅读、编辑解释与回查依据。</p>
               </div>
               <div class="flex flex-wrap gap-2">
+                <button type="button" class="btn-primary" @click="saveOpen = true">{{ savedWorkId ? '保存修改' : '保存到作品' }}</button>
                 <button type="button" class="btn-secondary" @click="copyGuide">
                   <svg aria-hidden="true" viewBox="0 0 20 20" class="h-4 w-4"><rect x="6.5" y="6.5" width="9" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M12.5 6V4.5A1.5 1.5 0 0 0 11 3H5.5A1.5 1.5 0 0 0 4 4.5v8A1.5 1.5 0 0 0 5.5 14H6" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
                   复制
@@ -544,6 +579,7 @@ onMounted(load)
       </section>
     </div>
     <SourcePreview v-if="sourcePreview" :key="sourcePreview.id" :source="sourcePreview" @close="sourcePreview = undefined" />
+    <SaveWorkDialog v-if="saveOpen && cards.length" :payload="{ title: savedTitle || (works.find(work => work.id === workId)?.title || '互动知识') + ' · 导读', content: exportText(), kind: 'guide', data: guideSnapshot, project_id: savedProjectId }" :work-id="savedWorkId" @saved="savedGuide" @cancel="saveOpen = false" />
   </div>
 </template>
 

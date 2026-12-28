@@ -128,4 +128,22 @@ describe('interactive knowledge guide', () => {
     await questions[1].trigger('click')
     expect(questions[1].attributes('aria-current')).toBe('location')
   })
+
+  it('restores a saved guide with review flags and updates the same project item', async () => {
+    const view = await openGuide()
+    const saved = { id: 'saved-guide', title: '保存的导读', content: '导读正文', kind: 'guide' as const, project_id: 'project', data: { work_id: 'work-1', cards: [card], needs_review: [true] }, created_at: '', updated_at: '' }
+    vi.spyOn(worksApi, 'get').mockResolvedValue(saved)
+    vi.spyOn(worksApi, 'projects').mockResolvedValue([{ id: 'project', title: '阅读项目', created_at: '' }])
+    const update = vi.spyOn(worksApi, 'update').mockResolvedValue(saved)
+    const generate = vi.spyOn(guidesApi, 'generate')
+    await router!.push('/guide?savedWorkId=saved-guide')
+    await flushPromises()
+    expect(view.text()).toContain('待复核')
+    expect(generate).not.toHaveBeenCalled()
+    await view.findAll('button').find(button => button.text() === '保存修改')!.trigger('click')
+    await flushPromises()
+    await view.get('dialog form').trigger('submit')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith('saved-guide', saved.title, expect.any(String), expect.objectContaining({ kind: 'guide', project_id: 'project', data: saved.data }))
+  })
 })

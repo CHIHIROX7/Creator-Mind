@@ -7,7 +7,7 @@ import DiagramsView from './DiagramsView.vue'
 
 const routeState = vi.hoisted(() => ({ current: null as null | { query: Record<string, string> } }))
 const query = vi.hoisted(() => ({} as Record<string, string>))
-vi.mock('vue-router', async () => { const { reactive } = await import('vue'); routeState.current = reactive({ query }); return { useRoute: () => routeState.current } })
+vi.mock('vue-router', async () => { const { reactive } = await import('vue'); routeState.current = reactive({ query }); return { useRoute: () => routeState.current, onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() } })
 vi.mock('@/api/works', () => ({ worksApi: { list: async () => [{ id: 'w', title: '作品标题' }] } }))
 vi.mock('@/api/diagrams', () => ({ generateDiagram: vi.fn() }))
 vi.mock('@/api/client', async importOriginal => ({
@@ -30,7 +30,7 @@ beforeEach(() => {
 })
 
 async function openPage() {
-  const view = mount(DiagramsView, { global: { stubs: { DiagramPreview: true } } })
+  const view = mount(DiagramsView, { global: { stubs: { DiagramPreview: true, RouterLink: true } } })
   await flushPromises()
   return view
 }
@@ -58,12 +58,12 @@ it('keeps evidence attached on reorder, edit and delete', async () => {
   await flushPromises()
   expect(generateDiagram).toHaveBeenCalledWith(expect.objectContaining({ input_id: 'w' }), expect.any(AbortSignal))
   await view.get('article textarea').setValue('播下种子')
-  await view.findAll('article button')[1].trigger('click')
+  await view.get('button[aria-label="下移节点 1"]').trigger('click')
   const second = view.findAll('article')[1]
   expect(second.text()).toContain('待核对')
   expect(second.text()).toContain('E1')
   expect(second.get('textarea').element.value).toBe('播下种子')
-  await view.findAll('article button')[2].trigger('click')
+  await view.get('button[aria-label="删除节点 1"]').trigger('click')
   expect(view.findAll('article')).toHaveLength(1)
   expect(view.get('article strong').text()).toBe('节点 1')
   useAuthStore().invalidate()

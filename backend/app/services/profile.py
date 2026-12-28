@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.core.security import verify_password
-from app.models import AgentMemory, Conversation, Source, SourceChunk, User, Work
+from app.models import AgentMemory, Conversation, Project, Source, SourceChunk, User, Work
 from app.services import auth, auth_rate_limit
 
 
@@ -68,6 +68,7 @@ async def close_account(db: AsyncSession, token: str | None, password: str) -> N
     await db.execute(delete(AgentMemory).where(AgentMemory.user_id == user.id))
     await db.execute(delete(Conversation).where(Conversation.user_id == user.id))
     await db.execute(delete(Work).where(Work.user_id == user.id))
+    await db.execute(delete(Project).where(Project.user_id == user.id))
     await db.execute(delete(SourceChunk).where(SourceChunk.user_id == user.id))
     await db.execute(delete(Source).where(Source.user_id == user.id))
     await db.delete(user)

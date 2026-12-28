@@ -10,7 +10,8 @@ import AppIcon from '@/components/AppIcon.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
-import { worksApi } from '@/api/works'
+import { worksApi, type Work } from '@/api/works'
+import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -20,6 +21,8 @@ const pageEpoch = auth.authEpoch
 const recovered = drafts.takeCreation(userId)
 const title = ref(recovered?.title ?? '')
 const workId = ref(recovered?.workId)
+const saveOpen = ref(false)
+const projectId = ref<string | null>(null)
 const saving = ref(false)
 const focused = ref(false)
 
@@ -130,20 +133,15 @@ async function copyArticle() {
   }
 }
 
-async function saveWork() {
-  const content = editor.value?.getText().trim()
-  if (!content || saving.value || controller.signal.aborted) return
-  saving.value = true
-  error.value = ''
-  try {
-    const work = workId.value
-      ? await worksApi.update(workId.value, title.value.trim() || '未命名文章', content)
-      : await worksApi.create(title.value.trim() || '未命名文章', content)
-    workId.value = work.id
-    exportMessage.value = '已保存到我的作品'
-  } catch (err) {
-    if (!controller.signal.aborted) error.value = err instanceof Error ? err.message : '保存失败，请重试。'
-  } finally { saving.value = false }
+function saveWork() {
+  if (editor.value?.getText().trim() && !controller.signal.aborted) saveOpen.value = true
+}
+function savedWork(work: Work) {
+  workId.value = work.id
+  title.value = work.title
+  projectId.value = work.project_id ?? null
+  saveOpen.value = false
+  exportMessage.value = '已保存到我的作品'
 }
 
 function downloadArticle() {
@@ -168,12 +166,18 @@ function paragraphs(text: string) {
 }
 
 async function openRequestedWork() {
+  if (recovered?.workId) {
+    try { projectId.value = (await worksApi.get(recovered.workId)).project_id ?? null }
+    catch (err) { error.value = err instanceof Error ? err.message : '作品项目读取失败' }
+    return
+  }
   if (recovered || !route || typeof route.query.workId !== 'string') return
   try {
     const work = await worksApi.get(route.query.workId)
     if (controller.signal.aborted) return
     title.value = work.title
     workId.value = work.id
+    projectId.value = work.project_id ?? null
     editor.value?.commands.setContent({
       type: 'doc',
       content: paragraphs(work.content).map(text => ({
@@ -361,6 +365,7 @@ onBeforeUnmount(() => {
         <p class="px-1 text-xs leading-6 text-ink-500">发布前请人工核对关键事实和引用，核查结果仅作为辅助。</p>
       </div>
     </div>
+    <SaveWorkDialog v-if="saveOpen" :payload="{ title: title.trim() || '未命名文章', content: editor?.getText().trim() || '', project_id: projectId, kind: 'article' }" :work-id="workId" @saved="savedWork" @cancel="saveOpen = false" />
   </div>
 </template>
 

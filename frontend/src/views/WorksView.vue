@@ -2,9 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useRouter } from 'vue-router'
-import { worksApi, type Work } from '@/api/works'
+import { worksApi, type Work, type Project } from '@/api/works'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
+import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -15,22 +16,62 @@ const error = ref('')
 const removing = ref('')
 const query = ref('')
 const sort = ref('recent')
+const projects = ref<Project[]>([])
+const selectedProject = ref('all')
+const newProject = ref('')
+const projectBusy = ref(false)
+const moving = ref<Work>()
+const typeNames = { article: '文章', diagram: '知识图解', guide: '互动导读' }
+const currentProject = computed(() => projects.value.find(project => project.id === selectedProject.value))
+async function createProject() {
+  if (projectBusy.value || !newProject.value.trim()) return
+  projectBusy.value = true
+  error.value = ''
+  try { const project = await worksApi.createProject(newProject.value.trim()); projects.value.unshift(project); selectedProject.value = project.id; newProject.value = '' }
+  catch (err) { error.value = err instanceof Error ? err.message : '项目创建失败' }
+  finally { projectBusy.value = false }
+}
+async function renameProject() {
+  if (!currentProject.value || projectBusy.value) return
+  const title = window.prompt('修改项目名称', currentProject.value.title)
+  if (!title?.trim()) return
+  projectBusy.value = true
+  try { Object.assign(currentProject.value, await worksApi.renameProject(currentProject.value.id, title.trim())) }
+  catch (err) { error.value = err instanceof Error ? err.message : '项目改名失败' }
+  finally { projectBusy.value = false }
+}
+function moved(work: Work) {
+  works.value = works.value.map(item => item.id === work.id ? work : item)
+  moving.value = undefined
+}
+
 function wordCount(content: string) { return Array.from(content.replace(/\s/g, '')).length.toLocaleString('zh-CN') }
 const filteredWorks = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
-  return works.value.filter(work => `${work.title} ${work.content}`.toLocaleLowerCase().includes(keyword))
+  return works.value.filter(work => (selectedProject.value === 'all' || (selectedProject.value === 'unfiled' ? !work.project_id : work.project_id === selectedProject.value))).filter(work => `${work.title} ${work.content}`.toLocaleLowerCase().includes(keyword))
     .sort((a, b) => sort.value === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : Date.parse(b.updated_at) - Date.parse(a.updated_at))
 })
 
 async function load() {
   loading.value = true
   error.value = ''
-  try { works.value = await worksApi.list() }
+  try {
+    const [first, folders] = await Promise.all([worksApi.list(), worksApi.projects()])
+    const rows = [...first]
+    let page = first
+    while (page.length === 200) { page = await worksApi.list(rows.length); rows.push(...page) }
+    works.value = rows
+    projects.value = folders
+  }
   catch (err) { error.value = err instanceof Error ? err.message : '作品暂时无法读取。' }
   finally { loading.value = false }
 }
 
 function edit(work: Work) {
+  if (work.kind === 'diagram' || work.kind === 'guide') {
+    void router.push({ name: work.kind === 'diagram' ? 'diagrams' : 'guide', query: { savedWorkId: work.id } })
+    return
+  }
   drafts.saveCreation(auth.user!.id, work.title, {
     type: 'doc', content: work.content.split(/\r?\n/).map((line) => ({
       type: 'paragraph', content: line ? [{ type: 'text', text: line }] : [],
@@ -53,13 +94,18 @@ onMounted(load)
 <template>
   <div class="works-room">
     <header class="works-heading">
-      <div><p class="works-caption">稿件归档 / {{ loading ? '正在读取' : works.length + ' 篇已保存' }}</p><h2>我的作品</h2><p class="works-intro">写下的文章，在这里接着打磨。</p></div>
+      <div><p class="works-caption">稿件归档 / {{ loading ? '正在读取' : works.length + ' 份已保存' }}</p><h2>我的作品</h2><p class="works-intro">一个创作项目，收好文章、图解与导读。</p></div>
       <RouterLink :to="{ name: 'creation' }" class="btn-primary"><AppIcon name="write" class="h-5 w-5" />写一篇新文章</RouterLink>
     </header>
+    <section class="project-shelf panel p-5" aria-label="创作项目">
+      <div class="flex flex-wrap items-end justify-between gap-4"><div><p class="works-caption">PROJECTS / 创作项目</p><h3 class="mt-2 text-xl font-semibold">按主题收好每一份创作</h3></div><form class="flex flex-wrap gap-2" @submit.prevent="createProject"><input v-model="newProject" aria-label="新项目名称" class="rounded-lg border p-2" maxlength="100" required placeholder="新项目名称" /><button class="btn-primary" :disabled="projectBusy">新建项目</button></form></div>
+      <div class="mt-5 flex flex-wrap gap-3"><button type="button" class="project-folder" :aria-pressed="selectedProject === 'all'" @click="selectedProject = 'all'">全部作品 <span>{{ works.length }}</span></button><button type="button" class="project-folder" :aria-pressed="selectedProject === 'unfiled'" @click="selectedProject = 'unfiled'">未归入项目</button><button v-for="project in projects" :key="project.id" type="button" class="project-folder" :aria-pressed="selectedProject === project.id" @click="selectedProject = project.id"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 7V5h7l2 2h9v13H3Z" /></svg>{{ project.title }}<span>{{ works.filter(work => work.project_id === project.id).length }}</span></button></div>
+      <div v-if="currentProject" class="mt-4 flex items-center gap-3"><span>{{ currentProject.title }}</span><button type="button" class="text-brand-700 underline" :disabled="projectBusy" @click="renameProject">修改名称</button></div>
+    </section>
     <div v-if="works.length" class="collection-controls works-controls">
       <label class="collection-search">查找作品<input v-model="query" type="search" placeholder="标题或正文关键词" /></label>
       <label>排序<select v-model="sort" aria-label="作品排序"><option value="recent">最近修改</option><option value="title">按标题</option></select></label>
-      <p role="status">{{ filteredWorks.length }} / {{ works.length }} 篇</p>
+      <p role="status">{{ filteredWorks.length }} / {{ works.length }} 份</p>
     </div>
     <div v-if="error" role="alert" class="panel p-6 text-rose-700"><p>{{ error }}</p><button type="button" class="btn-secondary mt-3" @click="load">重新读取</button></div>
     <div v-if="loading" class="works-loading panel" role="status"><AppIcon name="works" class="h-8 w-8" /><p>正在整理你的稿件…</p></div>
@@ -67,21 +113,27 @@ onMounted(load)
       <div class="empty-paper-scene" aria-hidden="true"><div class="paper-back"></div><div class="empty-paper"><span class="paper-issue">CREATORMIND / MANUSCRIPT</span><AppIcon name="write" class="paper-pen" /><span class="paper-big">第一篇，<br />从这里落笔。</span><span class="paper-line"></span><span class="paper-line short"></span><span class="paper-footer">01 / 待写</span></div></div>
       <div class="empty-work-copy"><p class="works-caption">你的稿件架还空着</p><h3 id="first-work-title">给第一篇文章<br />留一个位置。</h3><p>从一个主题开始，也可以先挑一份资料。<br />正文保存后，就能在这里继续编辑、整理导读。</p><div class="empty-actions"><RouterLink :to="{ name: 'creation' }" class="btn-primary">开始创作<AppIcon name="arrow" class="h-5 w-5" /></RouterLink><RouterLink :to="{ name: 'library' }" class="btn-secondary">先看看素材</RouterLink></div><p class="save-note"><AppIcon name="works" class="h-5 w-5" />写完后，点击编辑器中的“保存到作品”。</p></div>
     </section>
-    <div v-else-if="works.length && !filteredWorks.length" class="panel p-8 text-center"><p>没有找到对应的作品。</p><button type="button" class="btn-secondary mt-4" @click="query = ''">清除关键词</button></div>
+    <div v-else-if="works.length && !filteredWorks.length" class="panel p-8 text-center"><p>当前项目或搜索条件下还没有作品。保存时选择此项目，也可将已有作品归入项目。</p><button type="button" class="btn-secondary mt-4" @click="query = ''">清除关键词</button></div>
     <TransitionGroup v-else-if="filteredWorks.length" name="collection" tag="ul" class="manuscript-grid">
       <li v-for="(work, index) in filteredWorks" :key="work.id" class="manuscript-card">
-        <div class="manuscript-top"><span class="manuscript-index">{{ String(index + 1).padStart(2, '0') }} /</span><span class="manuscript-count">{{ wordCount(work.content) }} 字 · 不含空白</span></div>
+        <div class="manuscript-top"><span class="manuscript-index">{{ String(index + 1).padStart(2, '0') }} /</span><span class="manuscript-count">{{ typeNames[work.kind || 'article'] }} · {{ wordCount(work.content) }} 字</span></div>
         <button type="button" class="manuscript-title" @click="edit(work)"><h3>{{ work.title }}</h3></button>
         <p class="manuscript-excerpt">{{ work.content }}</p>
         <time class="manuscript-time" :datetime="work.updated_at">更新于 {{ new Date(work.updated_at).toLocaleString('zh-CN') }}</time>
-        <div class="manuscript-actions"><button type="button" class="btn-primary" @click="edit(work)"><AppIcon name="write" class="h-5 w-5" />继续编辑</button><RouterLink :to="{ name: 'guide', query: { workId: work.id } }" class="btn-secondary"><AppIcon name="guide" class="h-5 w-5" />生成导读</RouterLink><RouterLink :to="{ name: 'diagrams', query: { workId: work.id } }" class="btn-secondary"><AppIcon name="diagram" class="h-5 w-5" />生成图解</RouterLink><details class="work-more"><summary>更多</summary><button type="button" :disabled="!!removing" @click="remove(work)">{{ removing === work.id ? '删除中…' : '删除作品' }}</button></details></div>
+        <div class="manuscript-actions"><button type="button" class="btn-primary" @click="edit(work)"><AppIcon name="write" class="h-5 w-5" />继续编辑</button><RouterLink v-if="!work.kind || work.kind === 'article'" :to="{ name: 'guide', query: { workId: work.id } }" class="btn-secondary"><AppIcon name="guide" class="h-5 w-5" />生成导读</RouterLink><RouterLink v-if="!work.kind || work.kind === 'article'" :to="{ name: 'diagrams', query: { workId: work.id } }" class="btn-secondary"><AppIcon name="diagram" class="h-5 w-5" />生成图解</RouterLink><details class="work-more"><summary>更多</summary><button type="button" @click="moving = work">归入项目</button><button type="button" :disabled="!!removing" @click="remove(work)">{{ removing === work.id ? '删除中…' : '删除作品' }}</button></details></div>
       </li>
     </TransitionGroup>
-    <footer class="works-footnote"><span aria-hidden="true">—</span><p>保存的是文字，修改在编辑器里继续；读者的问题，可以交给互动导读。</p></footer>
+    <SaveWorkDialog v-if="moving" :payload="{ title: moving.title, content: moving.content, kind: moving.kind || 'article', data: moving.data, project_id: moving.project_id }" :work-id="moving.id" @saved="moved" @cancel="moving = undefined" />
+    <footer class="works-footnote"><span aria-hidden="true">—</span><p>文章、图解与导读分别保存，放进同一项目，随时继续编辑。</p></footer>
   </div>
 </template>
 
 <style scoped>
+.project-folder { display:flex; align-items:center; gap:0.65rem; max-width:100%; overflow-wrap:anywhere; padding:0.9rem 1.1rem; border:1px solid #d0ddc7; border-top:3px solid #b5cba5; border-radius:0.4rem 0.8rem 0.6rem 0.6rem; background:#f8fbf4; color:#547047; text-align:left; transition:transform 160ms,border-color 160ms; }
+.project-folder:hover { transform:translateY(-2px); border-color:#8cae75; }
+.project-folder[aria-pressed="true"] { background:#eaf2e1; border-color:#82a26b; box-shadow:inset 0 -2px #82a26b; }
+.project-folder span { border-radius:50%; padding:0.1rem 0.5rem; background:#fff; }
+
 .works-room { max-width:78rem; margin:0 auto; display:grid; gap:1.75rem; }
 .works-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:end; gap:1.5rem; padding:1rem 0 1.75rem; border-bottom:1px solid #cedbce; }
 .works-caption { margin:0; font-size:1rem; letter-spacing:0.06em; color:#63806b; }
