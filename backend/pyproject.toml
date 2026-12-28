@@ -14,6 +14,7 @@ dependencies = [
   "asyncpg>=0.30,<1.0",
   "boto3>=1.36,<2.0",
   "celery>=5.4,<6.0",
+  "ddgs>=9.16.1,<10",
   "fastapi>=0.115,<1.0",
   "httpx>=0.28,<1.0",
   "pgvector>=0.3.6,<1.0",

@@ -15,6 +15,7 @@ import GuideWelcome from '@/components/GuideWelcome.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
 
 interface DisplayCard {
+  searchQuery: string
   result: GuideCard
   explanation: string
   editing: boolean
@@ -33,6 +34,7 @@ const sourceScope = ref<'all' | 'selected' | 'none'>('all')
 const selectedSourceIds = ref<string[]>([])
 const audience = ref('普通读者')
 const cardCount = ref(3)
+const retrievalScope = ref<'library' | 'web' | 'mixed'>('library')
 const mode = ref<'keyword' | 'semantic'>('keyword')
 const cards = ref<DisplayCard[]>([])
 const activeCardIndex = ref(0)
@@ -61,7 +63,7 @@ function savedGuide(work: Work) {
 const statusLabels = {
   verified: '有证据支持',
   partial: '部分支持或存疑',
-  not_verified: '当前资料无法核实',
+  not_verified: '尚缺独立资料支持',
 } as const
 
 const failureStepLabels = {
@@ -70,14 +72,30 @@ const failureStepLabels = {
   verification: '事实核查',
 } as const
 
-const verifiedCount = computed(() => cards.value.filter(card =>
-  !card.needsReview && card.result.status === 'completed' && card.result.verification?.status === 'verified',
-).length)
+function hasReferences(card: DisplayCard) {
+  return !!(card.result.web_evidence?.length || card.result.evidence.length)
+}
+function referenceSummary(excerpt: string) {
+  const clean = excerpt.replace(/\*\*|#{1,6}\s/g, '').replace(/\s+/g, ' ').trim()
+  const sentence = clean.match(/^.{20,}?[。！？.!?](?:\s|$)/u)?.[0] || clean
+  return sentence.length > 120 ? sentence.slice(0, 120) + '…' : sentence
+}
+const referenceCount = computed(() => cards.value.filter(hasReferences).length)
+const attentionCount = computed(() => cards.value.filter(card => card.needsReview || card.result.status !== 'completed' || card.result.web_checks?.some(check => check.verdict === 'contradicted')).length)
 
-const attentionCount = computed(() => cards.value.filter(card =>
-  card.needsReview || card.result.status === 'failed' || card.result.verification?.status !== 'verified',
-).length)
-
+function researchReason(result: GuideCard) {
+  if (result.web_warning) return result.web_warning
+  if (result.web_evidence?.length) return `联网找到 ${result.web_evidence.length} 条网页摘要，${result.web_evidence.filter(e => e.cited).length} 条被回答引用；摘要不等于网页全文或事实验证。`
+  if (result.research_scope === 'article_only') return '本卡生成时选择了不使用素材，尚未进行独立资料核查。'
+  if (result.retrieved_count === 0) return '素材库未检索到匹配片段，请调整关键词、切换语义检索或补充资料。'
+  if (result.retrieved_count && !result.evidence.length) return `检索到 ${result.retrieved_count} 条片段，但未被回答选作引用；请调整检索词或补充更相关资料。`
+  if (!result.evidence.length) return '当前卡没有可用引用；旧导读未记录检索过程，可重新检索获取详情。'
+  return `本卡引用 ${result.evidence.length} 条素材片段，支持程度请结合核查详情和原文判断。`
+}
+async function refreshSources() {
+  try { await loadSources(); message.value = '素材列表已刷新，请选择范围后重新检索本卡。' }
+  catch (err) { sourceError.value = errorText(err, '素材列表刷新失败。') }
+}
 function errorText(value: unknown, fallback: string) {
   return value instanceof Error ? value.message : fallback
 }
@@ -147,6 +165,7 @@ async function load() {
 
 function toDisplayCard(result: GuideCard): DisplayCard {
   return {
+    searchQuery: result.question,
     result,
     explanation: result.explanation ?? '',
     editing: false,
@@ -159,6 +178,7 @@ function toDisplayCard(result: GuideCard): DisplayCard {
 
 function requestPayload(): GuideRequest {
   return {
+    retrieval_scope: retrievalScope.value,
     work_id: workId.value,
     source_ids: sourceScope.value === 'all'
       ? null
@@ -173,7 +193,7 @@ function requestPayload(): GuideRequest {
 
 async function generate() {
   if (generating.value || !workId.value) return
-  if (sourceScope.value === 'selected' && selectedSourceIds.value.length === 0) {
+  if (retrievalScope.value !== 'web' && sourceScope.value === 'selected' && selectedSourceIds.value.length === 0) {
     error.value = '请至少选择一份参考素材，或改为搜索全部素材。'
     return
   }
@@ -213,6 +233,7 @@ function cancelEdit(card: DisplayCard) {
 }
 
 async function recheck(card: DisplayCard) {
+  if (card.result.web_evidence?.length) return retryCard(card)
   if (!card.result.evidence.length || !card.result.short_answer || card.checking) return
   card.checking = true
   card.actionError = ''
@@ -240,12 +261,20 @@ async function recheck(card: DisplayCard) {
 }
 
 async function retryCard(card: DisplayCard) {
-  if (!lastRequest.value || card.retrying) return
+  if (card.retrying || card.checking) return
+  if (card.editing || card.needsReview) {
+    if (!window.confirm('重新检索将重写这张卡的回答和解释，当前修改会被替换，继续吗？')) return
+  }
+  if (retrievalScope.value !== 'web' && sourceScope.value === 'selected' && !selectedSourceIds.value.length) {
+    card.actionError = '请先选择参考素材。'
+    return
+  }
   card.retrying = true
   card.actionError = ''
   try {
     const result = await guidesApi.retryCard({
-      ...lastRequest.value,
+      ...requestPayload(),
+      search_query: card.searchQuery.trim(),
       question: card.result.question,
       paragraph_index: card.result.paragraph_index,
     })
@@ -275,8 +304,7 @@ function openParagraph(card: DisplayCard) {
 }
 
 function jumpToCard(index: number) {
-  activeCardIndex.value = index
-  document.getElementById(`guide-card-${index}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  activeCardIndex.value = Math.max(0, Math.min(cards.value.length - 1, index))
 }
 
 watch(
@@ -313,6 +341,9 @@ function exportText() {
       `**核查状态：** ${status}`,
       '**参考资料：**',
       evidence,
+      ...(result.web_evidence || []).map(item => `- 联网摘要 ${item.evidence_id}：${item.title}\n${item.url}\n${item.excerpt}\n检索时间：${item.retrieved_at}`),
+      ...(result.web_checks || []).map(check => `- ${check.scope === 'article' ? '文章原文' : '生成回答'}：${check.claim}\n结论：${{ supported: '资料支持', contradicted: '与资料矛盾', insufficient: '证据不足' }[check.verdict]}\n${check.reason}\n证据：${check.quote} ${check.evidence_id || ''}\n更正建议：${check.correction}`),
+      result.web_warning || '',
     ].join('\n\n')
   })
   return `# ${work?.title ?? '互动知识导读'}\n\n${sections.join('\n\n---\n\n')}`
@@ -351,7 +382,7 @@ const localDraft = useLocalRecovery(`guide:${route.query.savedWorkId || route.qu
   workId.value = value.workId
   await nextTick()
   cards.value = value.cards.map(card => ({ ...toDisplayCard(card.result), ...card }))
-  activeCardIndex.value = value.active || 0
+  activeCardIndex.value = Math.max(0,Math.min(cards.value.length - 1, Number(value.active) || 0))
   savedWorkId.value = value.savedWorkId
   savedProjectId.value = value.projectId
   savedTitle.value = value.title
@@ -402,7 +433,9 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
           </label>
         </div>
 
-        <fieldset class="space-y-3">
+        <label class="block">检索来源<select v-model="retrievalScope" aria-label="导读检索来源" class="field mt-2" :disabled="generating"><option value="library">本地素材库</option><option value="web">联网搜索（DDGS）</option><option value="mixed">本地 + 联网</option></select></label>
+        <p v-if="retrievalScope !== 'library'" class="text-sm text-ink-600">会发送问题或检索词进行联网搜索，不会自动上传整篇文章。无需搜索 API Key。</p>
+        <fieldset v-if="retrievalScope !== 'web'" class="space-y-3">
           <legend class="text-sm font-medium text-ink-700">参考素材范围</legend>
           <div class="grid gap-2">
           <label class="guide-scope" :class="{ 'is-selected': sourceScope === 'all' }">
@@ -445,14 +478,14 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
         </fieldset>
 
         <p v-if="sourceError" role="status" class="text-sm text-amber-800">{{ sourceError }}</p>
-        <p v-if="sourceScope === 'none' || (sourceScope === 'all' && !sources.length)" class="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-          没有可用的参考证据时，卡片仍可根据文章生成，但会显示资料无法核实。
+        <p v-if="retrievalScope === 'library' && (sourceScope === 'none' || (sourceScope === 'all' && !sources.length))" class="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+          没有独立参考证据时仍可阅读文章解释，系统会明确提示尚未获得资料支持。
         </p>
         <p v-if="sourceScope === 'selected' && !selectedSourceIds.length" role="status" class="text-sm text-amber-800">
           请选择至少一份素材，或改为搜索全部素材。
         </p>
 
-        <button type="submit" class="btn-primary w-full" :disabled="loading || generating || !workId || !audience.trim() || (sourceScope === 'selected' && !selectedSourceIds.length)">
+        <button type="submit" class="btn-primary w-full" :disabled="loading || generating || !workId || !audience.trim() || (retrievalScope !== 'web' && sourceScope === 'selected' && !selectedSourceIds.length)">
           <svg v-if="generating" aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 animate-spin"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="3" /><path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" /></svg>
           <svg v-else aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Zm7 11 .8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8L19 14Z" fill="currentColor" /></svg>
           {{ generating ? '正在生成问题、检索资料并核查…' : '生成互动导读' }}
@@ -496,9 +529,10 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
               </div>
             </div>
 
+            <p class="guide-research-notice">导读支持本地素材、联网搜索或混合检索。联网会将检索问题发送给外部搜索引擎；返回内容为网页摘要，引用不代表事实已独立核实。</p>
             <div class="guide-summary" aria-label="导读概览">
               <div><strong>{{ cards.length }}</strong><span>张问题卡</span></div>
-              <div><strong>{{ verifiedCount }}</strong><span>项有证据支持</span></div>
+              <div><strong>{{ referenceCount }}</strong><span>张附参考资料</span></div>
               <div><strong>{{ attentionCount }}</strong><span>项需要留意</span></div>
             </div>
 
@@ -514,13 +548,23 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
               </div>
             </nav>
 
-            <TransitionGroup name="guide-card" tag="div" class="space-y-4">
-              <article v-for="(card, index) in cards" :id="`guide-card-${index}`" :key="`${card.result.question}-${index}`" class="guide-result-card panel min-w-0 p-5 sm:p-6">
+            <div class="reading-deck">
+            <div class="deck-controls" aria-label="阅读卡翻页">
+              <button type="button" class="btn-secondary" :disabled="activeCardIndex === 0" @click="jumpToCard(activeCardIndex - 1)">← 上一张</button>
+              <span role="status" aria-live="polite">阅读卡 {{ activeCardIndex + 1 }} / {{ cards.length }}</span>
+              <button type="button" class="btn-primary" :disabled="activeCardIndex >= cards.length - 1" @click="jumpToCard(activeCardIndex + 1)">下一张 →</button>
+            </div>
+            <div class="deck-pages">
+              <article v-for="(card, index) in cards" v-show="index === activeCardIndex" :id="`guide-card-${index}`" :key="`${card.result.question}-${index}`" class="guide-result-card panel min-w-0 p-5 sm:p-6">
                 <div class="flex flex-wrap items-start gap-3">
                   <span class="guide-card-number">{{ String(index + 1).padStart(2, '0') }}</span>
                   <h3 class="min-w-0 flex-1 pt-0.5 text-lg font-semibold leading-7 text-ink-950">{{ card.result.question }}</h3>
                   <span v-if="card.needsReview" class="guide-status is-review">待复核</span>
                   <span v-else-if="card.result.status === 'failed'" class="guide-status is-failed">生成失败</span>
+                  <span v-else-if="card.result.web_checks?.length" class="guide-status" :class="card.result.web_checks.some(c => c.verdict === 'contradicted') ? 'is-failed' : 'is-reading'">{{ card.result.web_checks.some(c => c.verdict === 'contradicted') ? '存在资料矛盾' : card.result.web_checks.every(c => c.verdict === 'supported') ? '与联网资料一致' : hasReferences(card) ? '相关资料供参考' : '根据文章解释' }}</span>
+                  <span v-else-if="card.result.verification?.status === 'verified'" class="guide-status is-verified">有证据支持</span>
+                  <span v-else-if="hasReferences(card)" class="guide-status is-reading">相关资料供参考</span>
+                  <span v-else-if="!card.result.evidence.length && !card.result.web_evidence?.length" class="guide-status is-reading">根据文章解释</span>
                   <span v-else-if="verificationStatus(card)" class="guide-status" :class="`is-${verificationStatus(card)}`">{{ statusLabels[verificationStatus(card)!] }}</span>
                 </div>
 
@@ -534,7 +578,8 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
                   <p class="mt-2 whitespace-pre-wrap text-sm leading-7 text-ink-700">{{ card.result.paragraph_text }}</p>
                 </div>
 
-                <p v-if="card.result.short_answer" class="guide-short-answer mt-5">{{ card.result.short_answer }}</p>
+                <div v-if="card.result.short_answer" class="mt-5"><h4 class="font-semibold text-brand-700">快速回答</h4><p class="guide-short-answer mt-2">{{ card.result.short_answer }}</p></div>
+                <div v-else-if="card.result.status !== 'failed'" class="mt-5"><p>这张卡尚无答复，可单独生成。</p><button type="button" class="btn-primary mt-3" :disabled="card.retrying" @click="retryCard(card)">{{ card.retrying ? '生成答复中…' : '生成本卡答复' }}</button></div>
                 <div v-if="card.result.status === 'failed'" role="alert" class="guide-failure mt-4">
                   <span v-if="card.result.failed_step">{{ failureStepLabels[card.result.failed_step] }}失败。 </span>{{ card.result.error_message }}
                   <button type="button" class="ml-2 font-semibold underline underline-offset-2" :disabled="card.retrying" @click="retryCard(card)">
@@ -560,14 +605,40 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
                       </button>
                     </div>
                     <p v-if="card.needsReview && !card.result.evidence.length" role="status" class="mt-3 text-sm text-amber-800">
-                      当前卡片没有引用素材，无法重新核查；补充素材后重新生成可获得证据。
+                      当前解释没有独立资料支持，可在下方补充检索，再重写并核查这张卡。
                     </p>
+                  </div>
+                </details>
+                <details class="guide-disclosure mt-3">
+                  <summary>补充资料与重新检索</summary>
+                  <div class="mt-4 space-y-3">
+                    <p class="text-sm text-ink-600">{{ researchReason(card.result) }} 原文章只用于解释，不作为独立事实证明。</p>
+                    <label class="block">检索关键词<input v-model="card.searchQuery" class="field mt-2" maxlength="1000" aria-label="导读检索关键词" /></label>
+                    <p class="text-sm text-ink-600">使用左侧当前选择的检索来源、素材范围和检索方式；将重新生成本卡的回答、解释及核查结果。</p>
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" class="btn-primary" :disabled="card.retrying || card.checking || generating" @click="retryCard(card)">{{ card.retrying ? '正在重新检索…' : '重新检索并核查本卡' }}</button>
+                      <RouterLink :to="{ name: 'library' }" class="btn-secondary">添加参考资料</RouterLink>
+                      <button type="button" class="btn-secondary" @click="refreshSources">刷新素材列表</button>
+                    </div>
                   </div>
                 </details>
                 <p v-if="card.actionError" role="alert" class="mt-3 text-sm text-rose-700">{{ card.actionError }}</p>
 
+                <details v-if="card.result.web_checks?.length" class="guide-disclosure mt-4" aria-label="联网逐条核查">
+                  <summary>逐条对照结果（可选）</summary>
+                  <h4 class="font-semibold">联网资料对照核查</h4>
+                  <p class="text-sm text-ink-500">以下结论由模型对照检索摘要给出，不能替代网页全文和独立事实核查。</p>
+                  <article v-for="(check, ci) in card.result.web_checks" :key="ci" class="guide-note" :class="'web-check-' + check.verdict">
+                    <strong :class="check.verdict === 'supported' ? 'text-emerald-800' : check.verdict === 'contradicted' ? 'text-rose-700' : 'text-amber-800'">{{ { supported: '资料支持（与资料一致）', contradicted: '与资料矛盾（可能有误）', insufficient: '证据不足（不能判对错）' }[check.verdict] }}</strong>
+                    <p class="mt-2 text-sm text-ink-500">{{ check.scope === 'article' ? '文章原文' : '生成回答' }}</p><p class="mt-1">{{ check.claim }}</p>
+                    <p class="mt-2">{{ check.reason }}</p>
+                    <blockquote v-if="check.quote" class="mt-3 border-l-2 border-brand-300 pl-3">证据原句：{{ check.quote }}</blockquote>
+                    <a v-if="card.result.web_evidence?.find(e => e.evidence_id === check.evidence_id)" :href="card.result.web_evidence.find(e => e.evidence_id === check.evidence_id)!.url" target="_blank" rel="noopener noreferrer" class="mt-2 inline-block text-brand-700 underline">{{ check.evidence_id }} · {{ card.result.web_evidence.find(e => e.evidence_id === check.evidence_id)!.title }} ↗</a>
+                    <p v-if="check.correction" class="mt-3 font-medium">建议更正：{{ check.correction }}</p>
+                  </article>
+                </details>
                 <details v-if="card.result.verification && card.result.verification.verification_notes.length && !card.needsReview" class="guide-disclosure mt-3">
-                  <summary><span>核查详情 <small>{{ card.result.verification.verification_notes.length }} 条</small></span><svg aria-hidden="true" viewBox="0 0 20 20" class="guide-chevron"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
+                  <summary><span>本地素材核查 <small>{{ card.result.verification.verification_notes.length }} 条</small></span><svg aria-hidden="true" viewBox="0 0 20 20" class="guide-chevron"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
                   <div class="mt-3 space-y-2">
                     <article v-for="(note, noteIndex) in card.result.verification.verification_notes" :key="noteIndex" class="guide-note">
                       <p class="text-sm font-semibold" :class="note.status === 'verified' ? 'text-emerald-800' : note.status === 'partial' ? 'text-amber-800' : 'text-slate-700'">{{ statusLabels[note.status] }}</p>
@@ -577,10 +648,21 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
                   </div>
                 </details>
 
+                <details v-if="card.result.web_evidence?.length || card.result.web_warning" class="guide-disclosure mt-3" open>
+                  <summary>联网检索参考 {{ card.result.web_evidence?.length || 0 }}</summary>
+                  <p class="mt-3 text-sm text-ink-600">相关结果均列于此，不要求与回答逐字匹配。简短大意取自检索片段，供阅读参考。</p>
+                  <p v-if="card.result.web_warning" role="status" class="mt-3 text-amber-800">{{ card.result.web_warning }}</p>
+                  <article v-for="item in card.result.web_evidence" :key="item.url" class="guide-evidence mt-3">
+                    <a :href="item.url" target="_blank" rel="noopener noreferrer" class="text-brand-700 underline">{{ item.evidence_id }} · {{ item.title }} ↗</a>
+                    <p class="mt-2 text-sm text-ink-500">网页搜索摘要 · {{ item.cited ? '已被回答引用' : '检索结果，回答未引用' }} · {{ new Date(item.retrieved_at).toLocaleString() }}</p>
+                    <p class="mt-2 leading-7"><strong>简短大意：</strong>{{ referenceSummary(item.excerpt) }}</p>
+                    <details class="mt-3"><summary class="cursor-pointer text-brand-700">查看检索内容</summary><p class="mt-2 whitespace-pre-wrap break-words">{{ item.excerpt }}</p></details>
+                  </article>
+                </details>
                 <details class="guide-disclosure mt-3">
                   <summary><span>参考资料 <small>{{ card.result.evidence.length }}</small></span><svg aria-hidden="true" viewBox="0 0 20 20" class="guide-chevron"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></summary>
                   <div class="mt-4 space-y-3">
-                    <p v-if="!card.result.evidence.length" class="text-sm text-ink-500">没有检索到可用于核查的资料。</p>
+                    <p v-if="!card.result.evidence.length" class="text-sm text-ink-500">{{ researchReason(card.result) }}</p>
                     <article v-for="item in card.result.evidence" :key="item.chunk_id" class="guide-evidence">
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <p class="text-sm font-semibold text-ink-900">
@@ -591,12 +673,14 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
                         </button>
                       </div>
                       <p v-if="item.origin === 'image_analysis'" class="mt-2 text-xs text-amber-800">图片自动解析内容，请对照原图</p>
-                      <blockquote class="mt-2 whitespace-pre-wrap break-words border-l-2 border-brand-300 pl-3 text-sm leading-6 text-ink-700">{{ item.excerpt }}</blockquote>
+                      <p class="mt-2 leading-7"><strong>简短大意：</strong>{{ referenceSummary(item.excerpt) }}</p>
+                      <details class="mt-3"><summary class="cursor-pointer text-brand-700">查看检索内容</summary><blockquote class="mt-2 whitespace-pre-wrap break-words border-l-2 border-brand-300 pl-3 text-sm leading-6 text-ink-700">{{ item.excerpt }}</blockquote></details>
                     </article>
                   </div>
                 </details>
               </article>
-            </TransitionGroup>
+            </div>
+            </div>
           </div>
         </Transition>
       </section>
@@ -607,6 +691,8 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
 </template>
 
 <style scoped>
+.guide-research-notice { padding:1rem; border-left:3px solid #95ad79; background:#f1f5eb; color:#456044; line-height:1.8; }
+.guide-status.is-reading { color:#365d4b; background:#edf4ed; border-color:#c4d8c8; }
 .field {
   @apply block w-full min-w-0 rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm text-ink-800 transition placeholder:text-ink-400 focus:border-brand-400;
 }
@@ -744,4 +830,22 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
 .guide-evidence { border-color:#d7e1cd; background:#f8faf5; border-radius:0.5rem; }
 .guide-empty { background:#f8faf4; border-color:#d5e1c9; }
 @media(max-width:640px) { .guide-heading-mark { display:none; } }
+</style>
+
+<style scoped>
+.reading-deck { perspective:1600px; position:relative; padding:0 0.4rem 0.6rem; }
+.deck-controls { display:flex; align-items:center; justify-content:space-between; gap:0.8rem; padding:0.8rem 0 1.2rem; }
+.deck-controls > span { color:#54704c; font-size:1.05rem; }
+.reading-deck .guide-result-card { min-height:30rem; border-radius:1rem; border-top:5px solid #8da478; box-shadow:5px 6px 0 #dce6d3,10px 12px 0 #edf2e8,0 12px 36px #24442a12; transform-origin:left center; background:#fffef9; }
+.deck-turn-enter-active,.deck-turn-leave-active { transition:transform 230ms ease,opacity 230ms ease; }
+.deck-turn-enter-from { transform:rotateY(-12deg) translateX(24px); opacity:0; }
+.deck-turn-leave-to { transform:rotateY(12deg) translateX(-24px); opacity:0; }
+@media(prefers-reduced-motion:reduce) { .deck-turn-enter-active,.deck-turn-leave-active { transition:none; } }
+@media(max-width:600px) { .deck-controls { flex-wrap:wrap; } .deck-controls > span { font-size:1rem; } }
+</style>
+
+<style scoped>
+.deck-pages > .guide-result-card { animation:card-reveal 250ms ease both; }
+@keyframes card-reveal { from { opacity:0; transform:perspective(1200px) rotateY(-7deg) translateX(12px); } to { opacity:1; transform:none; } }
+@media(prefers-reduced-motion:reduce) { .deck-pages > .guide-result-card { animation:none; } }
 </style>

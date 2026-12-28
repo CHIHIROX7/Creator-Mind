@@ -18,6 +18,8 @@ const ink = '#153832'
 const green = '#117263'
 const amber = '#99490c'
 
+export interface NodeBounds { x: number; y: number; width: number; height: number }
+
 // Measure and draw on the same canvas so export and preview use identical line breaks.
 export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: boolean) {
   const ctx = canvas.getContext('2d')
@@ -37,6 +39,8 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
   const start = 95 + title.length * 44
   let bottom = start
   const cards = data.nodes.map((n, i) => {
+    const card = n.width || (width - 96 - gap * (cols - 1)) / cols
+    const fontSize = n.font_size || 20
     const shape = n.shape || 'rounded'
     const label = timeline ? n.time || '时间待核对' : '步骤 ' + String(i + 1).padStart(2, '0')
     const textWidth = shape === 'diamond' ? card * 0.52 : card - (shape === 'hexagon' ? 68 : 44)
@@ -44,10 +48,10 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
     const body = timeline && n.time && n.text.startsWith(n.time)
       ? n.text.slice(n.time.length).replace(/^[\s：:，,、—-]+/, '') || n.text
       : n.text
-    const text = lines(body || '未填写', textWidth, 20)
+    const text = lines(body || '未填写', textWidth, fontSize)
     const note = lines([n.status === 'needs_review' ? '待核对' : '', ...n.evidence_ids].filter(Boolean).join('  '), textWidth, 15, true)
-    const contentHeight = head.length * 25 + text.length * 30 + note.length * 22 + 16
-    return { head, text, note, shape, h: shape === 'diamond' ? Math.max(180, contentHeight + 78) : Math.max(112, contentHeight + 48),
+    const contentHeight = head.length * 25 + text.length * (fontSize * 1.5) + note.length * 22 + 16
+    return { head, text, note, shape, card, fontSize, position: n.position, h: shape === 'diamond' ? Math.max(180, contentHeight * 2.2 + 32) : Math.max(112, contentHeight + 48),
       warn: n.status === 'needs_review', fill: shape === 'diamond' ? '#edf4e7' : shape === 'hexagon' ? '#f7f9f1' : '#fff' }
   })
   const rows = []
@@ -57,15 +61,17 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
     rows.push({ group, y: bottom, height })
     bottom += height + gap
   }
-  const height = Math.max(vertical ? 830 : 580, bottom + foot.length * 24 + 60)
-  const outputWidth = vertical ? width : Math.max(width, Math.ceil(height * 1.25))
+  const bounds: NodeBounds[] = []
+  const positions = rows.flatMap((row, r) => row.group.map((c, i) => ({ x: c.position?.x ?? 48 + (!vertical && r % 2 === 1 ? cols - i - 1 : i) * (card + gap), y: c.position?.y ?? row.y, width: c.card, height: row.height })))
+  const height = Math.max(...positions.map(p => p.y + p.height + foot.length * 24 + 80),vertical ? 830 : 580, bottom + foot.length * 24 + 60)
+  const outputWidth = Math.max(width, vertical ? 0 : Math.ceil(height * 1.25), ...positions.map(p => p.x + p.width + 48))
   const scale = Math.min(2, 7600 / Math.max(outputWidth, height))
   canvas.width = Math.ceil(outputWidth * scale)
   canvas.height = Math.ceil(height * scale)
   ctx.scale(scale, scale)
   ctx.fillStyle = '#eff6f3'
   ctx.fillRect(0, 0, outputWidth, height)
-  ctx.translate((outputWidth - width) / 2, 0)
+  ctx.translate(0, 0)
   ctx.textBaseline = 'top'
   const write = (values: string[], x: number, y: number, size: number, step: number, color: string, bold = false) => {
     ctx.font = style(size, bold)
@@ -97,8 +103,10 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
   for (const [r, row] of rows.entries()) {
     const reverse = !vertical && r % 2 === 1
     row.group.forEach((c, i) => {
-      const x = 48 + (reverse ? cols - i - 1 : i) * (card + gap)
-      const y = row.y
+      const box = positions[bounds.length]
+      bounds.push(box)
+      const { x, y, width: card } = box
+      const fontSize = c.fontSize
       shapePath(c.shape, x, y, card, row.height)
       ctx.fillStyle = c.fill
       ctx.fill()
@@ -108,14 +116,14 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
       ctx.fillStyle = timeline ? '#37877c' : ink
       if (c.shape !== 'diamond') ctx.fillRect(x + 20, y + 2, 40, 4)
       const textWidth = c.shape === 'diamond' ? card * 0.52 : card - (c.shape === 'hexagon' ? 68 : 44)
-      const textX = c.shape === 'diamond' ? x + (card - textWidth) / 2 : x + (c.shape === 'hexagon' ? 34 : 22)
-      const contentHeight = c.head.length * 25 + c.text.length * 30 + c.note.length * 22 + 16
+      const textX = c.shape === 'diamond' ? x + card / 2 : x + (c.shape === 'hexagon' ? 34 : 22)
+      const contentHeight = c.head.length * 25 + c.text.length * (fontSize * 1.5) + c.note.length * 22 + 16
       const contentY = c.shape === 'diamond' ? y + (row.height - contentHeight) / 2 : y + 20
       const alignment = c.shape === 'diamond' ? 'center' : 'left'
       ctx.textAlign = alignment
       write(c.head, textX, contentY, 18, 25, green, true)
-      write(c.text, textX, contentY + c.head.length * 25 + 8, 20, 30, ink)
-      write(c.note, textX, contentY + c.head.length * 25 + 8 + c.text.length * 30 + 8, 15, 22, c.warn ? amber : green, true)
+      write(c.text, textX, contentY + c.head.length * 25 + 8, fontSize, fontSize * 1.5, ink)
+      write(c.note, textX, contentY + c.head.length * 25 + 8 + c.text.length * (fontSize * 1.5) + 8, 15, 22, c.warn ? amber : green, true)
       ctx.textAlign = 'left'
       if (timeline) {
         ctx.beginPath()
@@ -123,15 +131,33 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
         ctx.fillStyle = green
         ctx.fill()
       }
-      if (i + 1 < row.group.length) {
+      if (!data.nodes.some(n => n.position) && i + 1 < row.group.length) {
         write([reverse ? '←' : '→'], x + (reverse ? -29 : card + 3), y + row.height / 2 - 13, 25, 26, green)
-      } else if (r + 1 < rows.length) {
+      } else if (!data.nodes.some(n => n.position) && r + 1 < rows.length) {
         write(['↓'], x + card / 2 - 12, y + row.height + 2, 25, 26, green)
       }
+    })
+  }
+  if (data.nodes.some(n => n.position)) {
+    positions.slice(0, -1).forEach((a, i) => {
+      const b = positions[i + 1]
+      const down = b.y >= a.y + a.height
+      const sx = down ? a.x + a.width / 2 : a.x + (b.x >= a.x ? a.width : 0)
+      const sy = down ? a.y + a.height : a.y + a.height / 2
+      const ex = down ? b.x + b.width / 2 : b.x + (b.x >= a.x ? 0 : b.width)
+      const ey = down ? b.y : b.y + b.height / 2
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey)
+      ctx.strokeStyle = green; ctx.lineWidth = 2; ctx.stroke()
+      const angle = Math.atan2(ey - sy, ex - sx)
+      ctx.beginPath(); ctx.moveTo(ex, ey)
+      ctx.lineTo(ex - 9 * Math.cos(angle - 0.5), ey - 9 * Math.sin(angle - 0.5))
+      ctx.lineTo(ex - 9 * Math.cos(angle + 0.5), ey - 9 * Math.sin(angle + 0.5))
+      ctx.closePath(); ctx.fillStyle = green; ctx.fill()
     })
   }
   const footerY = height - foot.length * 24 - 25
   ctx.fillStyle = '#b6d1c9'
   ctx.fillRect(48, footerY - 17, width - 96, 1)
   write(foot, 48, footerY, 16, 24, '#375b53')
+  return { nodes: bounds, width: outputWidth, height }
 }

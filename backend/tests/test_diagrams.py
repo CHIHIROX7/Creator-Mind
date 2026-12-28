@@ -58,7 +58,7 @@ def test_evidence(monkeypatch, text, date, ids, expected):
 @pytest.mark.parametrize("raw", ["invalid", '{"title":"a","nodes":[]}', "{}"])
 def test_bad_response(monkeypatch, raw):
     monkeypatch.setattr(diagram, "generate_text", lambda *_: raw)
-    with pytest.raises(ModelError, match="格式"):
+    with pytest.raises(ModelError, match="结构"):
         diagram.generate(request(), "标题", "全部", [])
 
 
@@ -139,3 +139,191 @@ def test_endpoint(monkeypatch):
         assert r.status_code == 200
         assert r.json()["nodes"][0]["status"] == "supported"
         assert r.headers["cache-control"] == "no-store"
+
+
+def test_paraphrased_nodes_use_relevant_source_sentences_without_placeholders(monkeypatch):
+    monkeypatch.setattr(
+        diagram,
+        "generate_text",
+        lambda *_: json.dumps(
+            {
+                "title": "问候语的传播",
+                "nodes": [
+                    {"text": "电话推动问候语传播", "evidence_ids": ["E1"]},
+                    {"text": "用于引起注意", "evidence_ids": ["E1"]},
+                ],
+            },
+            ensure_ascii=False,
+        ),
+    )
+    refs = [
+        Evidence(
+            id="E1",
+            location="正文",
+            excerpt="电话的普及推动了问候语的传播。它也用于引起别人的注意。",
+        )
+    ]
+    result = diagram.generate(request(template="flowchart"), "问候语", "全部", refs)
+    assert [node.text for node in result.nodes] == [
+        "电话的普及推动了问候语的传播",
+        "它也用于引起别人的注意",
+    ]
+    assert all(node.status == "supported" and node.evidence_ids == ["E1"] for node in result.nodes)
+
+
+def test_repeated_nodes_are_removed_and_orders_remain_contiguous(monkeypatch):
+    monkeypatch.setattr(
+        diagram,
+        "generate_text",
+        lambda *_: json.dumps(
+            {
+                "title": "准备",
+                "nodes": [
+                    {"text": "准备材料", "evidence_ids": ["E1"]},
+                    {"text": "准备材料", "evidence_ids": ["E1"]},
+                    {"text": "完成检查", "evidence_ids": ["E1"]},
+                ],
+            },
+            ensure_ascii=False,
+        ),
+    )
+    result = diagram.generate(
+        request(template="flowchart"),
+        "准备",
+        "全部",
+        [
+            Evidence(id="E1", location="正文", excerpt="准备材料。完成检查。"),
+        ],
+    )
+    assert [node.text for node in result.nodes] == ["准备材料", "完成检查"]
+    assert [node.order for node in result.nodes] == [1, 2]
+
+
+def test_invalid_claim_is_replaced_with_source_not_invented_numbers(monkeypatch):
+    monkeypatch.setattr(
+        diagram,
+        "generate_text",
+        lambda *_: json.dumps(
+            {
+                "title": "开放",
+                "nodes": [{"text": "2099年开放", "evidence_ids": ["E9"]}],
+            },
+            ensure_ascii=False,
+        ),
+    )
+    result = diagram.generate(
+        request(template="flowchart"),
+        "开放",
+        "全部",
+        [
+            Evidence(id="E1", location="正文", excerpt="2024年开放。"),
+        ],
+    )
+    assert result.nodes[0].text == "2024年开放"
+    assert result.nodes[0].evidence_ids == ["E1"]
+
+
+def test_model_summary_is_preserved_and_markdown_removed(monkeypatch):
+    monkeypatch.setattr(
+        diagram,
+        "generate_text",
+        lambda *_: json.dumps(
+            {
+                "title": "传播脉络",
+                "structure": "outline",
+                "nodes": [
+                    {
+                        "heading": "**电话普及**",
+                        "text": "**快速回答：** 电话让问候方式逐渐普及",
+                        "evidence_ids": ["E1"],
+                    },
+                    {
+                        "heading": "同一观点",
+                        "text": "电话让问候方式逐渐普及",
+                        "evidence_ids": ["E1"],
+                    },
+                ],
+            },
+            ensure_ascii=False,
+        ),
+    )
+    result = diagram.generate(
+        request(template="auto"),
+        "传播",
+        "全部",
+        [
+            Evidence(id="E1", location="正文", excerpt="电话的使用帮助人们采用统一的问候语。"),
+        ],
+    )
+    assert result.template == "outline"
+    assert len(result.nodes) == 1
+    assert result.nodes[0].heading == "电话普及"
+    assert result.nodes[0].text == "电话让问候方式逐渐普及"
+    assert result.nodes[0].status == "needs_review"
+
+
+@pytest.mark.parametrize(
+    "description,refs",
+    [
+        ("投资99万元建设新馆", ["E1"]),
+        ("投资20亿元建设新馆", ["E1"]),
+        ("新馆开放", ["E9"]),
+    ],
+)
+def test_summary_rejects_unsupported_numbers_units_and_citations(monkeypatch, description, refs):
+    monkeypatch.setattr(
+        diagram,
+        "generate_text",
+        lambda *_: json.dumps(
+            {
+                "title": "新馆",
+                "structure": "outline",
+                "nodes": [
+                    {"heading": "新馆建设", "text": description, "evidence_ids": refs},
+                ],
+            },
+            ensure_ascii=False,
+        ),
+    )
+    with pytest.raises(ModelError, match="没有"):
+        diagram.generate(
+            request(template="auto"),
+            "新馆",
+            "全部",
+            [
+                Evidence(id="E1", location="正文", excerpt="投入20万元建设新馆。"),
+            ],
+        )
+
+
+def test_schema_failure_retries_once_with_validation_feedback(monkeypatch):
+    calls = []
+
+    def generate(system, prompt):
+        assert "JSON Schema" in system
+        calls.append(json.loads(prompt))
+        if len(calls) == 1:
+            return json.dumps({"title": "图解", "structure": "内容脉络", "nodes": []})
+        return json.dumps(
+            {
+                "title": "准备",
+                "structure": "outline",
+                "nodes": [
+                    {"heading": "准备材料", "text": "按照要求准备材料", "evidence_ids": ["E1"]},
+                ],
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(diagram, "generate_text", generate)
+    result = diagram.generate(
+        request(template="auto"),
+        "准备",
+        "全部",
+        [
+            Evidence(id="E1", location="正文", excerpt="请按照要求准备所需材料。"),
+        ],
+    )
+    assert len(calls) == 2
+    assert "结构错误" in calls[1]
+    assert result.nodes[0].heading == "准备材料"

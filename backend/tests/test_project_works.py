@@ -12,6 +12,13 @@ def diagram_data():
     return {
         "title": "流程",
         "template": "flowchart",
+        "appearance": {
+            "background": "#faf4e8",
+            "pattern": "dots",
+            "font_family": "SimSun",
+            "footer_text": "自定义脚注",
+        },
+        "connections": [{"label": "继续", "bend": {"x": 600, "y": 240}, "dashed": True}],
         "input_type": "work",
         "input_id": str(uuid4()),
         "source_title": "原文",
@@ -19,11 +26,21 @@ def diagram_data():
         "nodes": [
             {
                 "order": 1,
+                "heading": "准备工作",
                 "text": "准备",
                 "time": None,
                 "status": "needs_review",
                 "evidence_ids": ["E1"],
                 "shape": "hexagon",
+                "text_offset": {"x": 12, "y": -8},
+                "fill": "#e2f0df",
+                "font_family": "KaiTi",
+                "bold": True,
+                "note_override": "展示编号",
+                "height": 400,
+                "width": 360,
+                "font_size": 28,
+                "position": {"x": 800, "y": 400},
             }
         ],
         "evidence": [{"id": "E1", "excerpt": "准备材料", "location": "第1行"}],
@@ -36,6 +53,25 @@ def guide_data():
         "needs_review": [True],
         "cards": [
             {
+                "web_evidence": [
+                    {
+                        "evidence_id": "W1",
+                        "title": "网页",
+                        "url": "https://example.com/report",
+                        "excerpt": "搜索摘要",
+                        "retrieved_at": "2026-12-01T00:00:00Z",
+                        "cited": True,
+                    }
+                ],
+                "research_scope": "web",
+                "web_checks": [
+                    {
+                        "claim": "文章正文",
+                        "scope": "article",
+                        "verdict": "insufficient",
+                        "reason": "摘要未说明",
+                    }
+                ],
                 "status": "completed",
                 "question": "为什么？",
                 "paragraph_index": 0,
@@ -84,9 +120,20 @@ async def test_project_roundtrip_and_move(resource_database, kind, data):
         if kind == "diagram":
             assert restored["data"]["nodes"][0]["evidence_ids"] == ["E1"]
             assert restored["data"]["nodes"][0]["shape"] == "hexagon"
+            assert restored["data"]["nodes"][0]["heading"] == "准备工作"
+            assert restored["data"]["nodes"][0]["position"] == {"x": 800, "y": 400}
+            assert restored["data"]["nodes"][0]["font_size"] == 28
+            assert restored["data"]["nodes"][0]["height"] == 400
+            assert restored["data"]["appearance"]["background"] == "#faf4e8"
+            assert restored["data"]["appearance"]["footer_text"] == "自定义脚注"
+            assert restored["data"]["nodes"][0]["font_family"] == "KaiTi"
+            assert restored["data"]["nodes"][0]["text_offset"] == {"x": 12, "y": -8}
+            assert restored["data"]["connections"][0]["label"] == "继续"
         if kind == "guide":
             assert restored["data"]["needs_review"] == [True]
             assert restored["data"]["cards"][0]["explanation"] == "修改后的解释"
+            assert restored["data"]["cards"][0]["web_evidence"][0]["cited"] is True
+            assert restored["data"]["cards"][0]["web_checks"][0]["verdict"] == "insufficient"
         payload["project_id"] = None
         assert (await client.put(f"/api/v1/works/{saved['id']}", json=payload)).status_code == 200
         assert (await client.get("/api/v1/works")).json()[0]["project_id"] is None

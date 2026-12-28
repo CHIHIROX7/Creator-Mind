@@ -2,9 +2,12 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { api, type Source } from '../api/client'
+import SharedMaterials from '../components/SharedMaterials.vue'
 import ResearchPanel from '../components/ResearchPanel.vue'
 import SourcePreview from '../components/SourcePreview.vue'
 
+const libraryTab = ref<'shared' | 'personal'>('shared')
+function imported(source: Source) { libraryTab.value = 'personal'; uploadMessage.value = `已加入「${source.title}」，正在建立索引`; void loadSources(0) }
 const filter = ref('')
 const visibleSources = computed(() => sources.value.filter(source => `${source.title} ${source.filename}`.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())))
 function fileType(source: Source) { return source.content_type.startsWith('image/') ? '图片' : source.content_type === 'application/pdf' ? 'PDF' : /\.md|\.markdown/i.test(source.filename) ? 'MD' : 'TXT' }
@@ -144,6 +147,10 @@ onMounted(() => loadSources())
       <p class="mt-2 text-sm text-ink-500">上传你有权使用的文章和参考资料，并保留来源。</p>
     </div>
 
+    <nav class="flex flex-wrap gap-3" aria-label="素材空间"><button class="btn-secondary" :aria-pressed="libraryTab === 'shared'" @click="libraryTab = 'shared'">共享素材</button><button class="btn-secondary" :aria-pressed="libraryTab === 'personal'" @click="libraryTab = 'personal'">我的素材 / 上传</button></nav>
+    <SharedMaterials v-if="libraryTab === 'shared'" @imported="imported" />
+    <div v-show="libraryTab === 'personal'" class="space-y-6">
+    <p class="text-ink-500">你上传或加入的资料保存在当前账号中，不会自动发布到共享书架。</p>
     <ResearchPanel :materials="sources" />
     <section class="library-workspace grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
       <article class="panel min-w-0 overflow-hidden">
@@ -213,6 +220,7 @@ onMounted(() => loadSources())
         <p v-if="uploadMessage" role="status" class="break-all text-sm text-brand-700">{{ uploadMessage }}</p>
       </form>
     </section>
+    </div>
     <SourcePreview v-if="previewSource" :key="previewSource.id" :source="previewSource" @close="previewSource = undefined" />
   </div>
 </template>

@@ -17,7 +17,7 @@ import { useUnsavedWork } from '@/composables/useUnsavedWork'
 
 const route = useRoute()
 const kind = ref<DiagramInput['input_type']>('work')
-const template = ref<DiagramInput['template']>('flowchart')
+const template = ref<DiagramInput['template']>('auto')
 const focus = ref('')
 const selected = ref('')
 const works = ref<Work[]>([])
@@ -34,7 +34,7 @@ const activeNode = ref(Number(route.query.nodeIndex) || 0)
 const saveMessage = ref('')
 const dirty = computed(() => !!diagram.value && JSON.stringify(diagram.value) !== savedSnapshot.value)
 const { open: saveOpen, leaving, finish } = useUnsavedWork(() => dirty.value)
-const savePayload = computed(() => ({ title: diagram.value?.title || '未命名图解', content: diagram.value?.nodes.map(n => [n.time, n.text].filter(Boolean).join(' ')).join('\n') || '', kind: 'diagram' as const, data: diagram.value, project_id: projectId.value }))
+const savePayload = computed(() => ({ title: diagram.value?.title || '未命名图解', content: diagram.value?.nodes.map(n => [n.heading, n.time, n.text].filter(Boolean).join(' ')).join('\n') || '', kind: 'diagram' as const, data: diagram.value, project_id: projectId.value }))
 function saved(result: Work) {
   savedWorkId.value = result.id
   projectId.value = result.project_id ?? null
@@ -170,7 +170,7 @@ async function submit() {
       saveMessage.value = ''
     }
   } catch (e) {
-    if (!requestController.signal.aborted && version === generationId) error.value = e instanceof ApiError ? e.message : '生成失败，请稍后重试'
+    if (!requestController.signal.aborted && version === generationId) error.value = (e instanceof ApiError ? e.message : '生成失败，请稍后重试') + (diagram.value ? ' 当前保留的是上次成功生成的图解。' : '')
   } finally {
     if (version === generationId) pending.value = false
   }
@@ -211,9 +211,9 @@ async function submit() {
           <div v-if="!loading && !(kind === 'work' ? works : sources).length" class="diagram-source-empty"><p>暂无内容，请先保存作品或上传素材。</p><RouterLink :to="{ name: kind === 'work' ? 'creation' : 'library' }">{{ kind === 'work' ? '去写一篇文章' : '去添加素材' }} →</RouterLink></div>
           <button v-if="source" type="button" class="text-brand-700" @click="original = source">查看原始素材</button>
           <div class="diagram-template-options flex gap-2">
-            <button v-for="t in (['flowchart', 'timeline'] as const)" :key="t" type="button"
+            <button v-for="t in (['auto', 'flowchart', 'timeline', 'outline'] as const)" :key="t" type="button"
               class="flex-1" :class="template === t ? 'btn-primary' : 'btn-secondary'"
-              :aria-pressed="template === t" :aria-label="t === 'flowchart' ? '流程图' : '时间线'" @click="template = t"><AppIcon v-if="t === 'flowchart'" name="diagram" class="h-6 w-6" /><svg v-else aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="h-6 w-6"><path d="M4 12h16M6 7v10M12 5v14M18 7v10" /></svg><strong>{{ t === 'flowchart' ? '流程图' : '时间线' }}</strong><span>{{ t === 'flowchart' ? '梳理步骤与先后关系' : '按事件的时间排列' }}</span></button>
+              :aria-pressed="template === t" :aria-label="({ auto: '自动判断', flowchart: '流程图', timeline: '时间线', outline: '内容脉络' }[t])" @click="template = t"><AppIcon v-if="t === 'flowchart'" name="diagram" class="h-6 w-6" /><svg v-else aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="h-6 w-6"><path d="M4 12h16M6 7v10M12 5v14M18 7v10" /></svg><strong>{{ ({ auto: '自动判断', flowchart: '流程图', timeline: '时间线', outline: '内容脉络' }[t]) }}</strong><span>{{ ({ auto: '由模型选择合适结构', flowchart: '梳理步骤与先后关系', timeline: '按事件的时间排列', outline: '提炼观点与知识要点' }[t]) }}</span></button>
           </div>
           <label class="block">重点说明（可选）
             <textarea v-model="focus" class="mt-2 w-full rounded-lg border p-2" rows="3" maxlength="200" placeholder="例如：只关注项目里程碑" />
@@ -228,10 +228,12 @@ async function submit() {
       <div v-if="diagram" class="diagram-workspace min-w-0">
         <p class="diagram-provenance">当前图解来源：{{ diagram.source_title }}<span v-if="diagram.input_type !== kind || diagram.input_id !== selected"> · 来源选择已变化，当前预览保留上一份图解，请重新生成。</span></p>
         <DiagramPreview :diagram="diagram" />
+        <details class="diagram-node-tools panel p-4"><summary class="cursor-pointer text-brand-700">节点排序与证据（可选）</summary>
         <DiagramEditor @focusin="activeNode = Math.max(0, Array.from($el.querySelectorAll('.diagram-node')).indexOf(($event.target as HTMLElement).closest('.diagram-node')))" :diagram="diagram" :key="diagram.input_id" />
+        </details>
       </div>
       <section v-else class="diagram-empty panel">
-        <div class="diagram-template-sketch" :class="{ 'is-timeline': template === 'timeline', 'is-pending': pending }" aria-hidden="true"><span></span><i></i><span></span><i></i><span></span></div><p class="diagram-eyeline">{{ pending ? '正在整理原文与证据' : '从文字，到图解' }}</p><h3>{{ pending ? '图解正在准备中…' : '让步骤和事件，一眼看清。' }}</h3><p>选择文章或素材，先生成{{ template === 'flowchart' ? '流程图' : '时间线' }}。<br />拖动节点整理顺序，再回查依据、导出成图。</p><div class="drag-explainer"><span aria-hidden="true">⠿</span>生成后，拖住节点手柄调整顺序；也可用上下键。</div><div class="diagram-empty-steps"><span>01 / 选择内容</span><span>02 / 整理节点</span><span>03 / 核对并导出</span></div>
+        <div class="diagram-template-sketch" :class="{ 'is-timeline': template === 'timeline', 'is-pending': pending }" aria-hidden="true"><span></span><i></i><span></span><i></i><span></span></div><p class="diagram-eyeline">{{ pending ? '正在整理原文与证据' : '从文字，到图解' }}</p><h3>{{ pending ? '图解正在准备中…' : '让步骤和事件，一眼看清。' }}</h3><p>选择文章或素材，先生成{{ ({ auto: '适合文章的图解', flowchart: '流程图', timeline: '时间线', outline: '内容脉络' }[template]) }}。<br />拖动节点整理顺序，再回查依据、导出成图。</p><div class="drag-explainer"><span aria-hidden="true">⠿</span>生成后，拖住节点手柄调整顺序；也可用上下键。</div><div class="diagram-empty-steps"><span>01 / 选择内容</span><span>02 / 整理节点</span><span>03 / 核对并导出</span></div>
       </section>
     </div>
     <SourcePreview v-if="original" :source="original" @close="original = undefined" />
@@ -273,5 +275,5 @@ async function submit() {
 .drag-explainer { display:flex; align-items:center; gap:0.6rem; padding:0.75rem 1rem; border:1px dashed #b4c99c; border-radius:0.5rem; color:#748965; font-size:1rem; }
 .drag-explainer > span { font-size:1.5rem; }
 @keyframes sketch-pulse { to { opacity:0.35; transform:translateY(-3px); } }
-@media(min-width:1800px) { .diagram-workspace { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:start; } .diagram-workspace > :nth-child(2) { position:sticky; top:6rem; } }
+.diagram-workspace { grid-template-columns:minmax(0,1fr); }
 </style>

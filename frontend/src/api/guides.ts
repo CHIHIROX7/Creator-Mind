@@ -24,6 +24,11 @@ export interface GuideVerification {
 }
 
 export interface GuideCard {
+  web_evidence?: { evidence_id: string; title: string; url: string; excerpt: string; retrieved_at: string; cited: boolean; content_type: string }[]
+  web_checks?: { claim: string; scope: 'article' | 'answer'; verdict: 'supported' | 'contradicted' | 'insufficient'; reason: string; evidence_id: string | null; quote: string; correction: string }[]
+  web_warning?: string | null
+  retrieved_count?: number | null
+  research_scope?: 'library' | 'article_only' | 'web' | 'mixed'
   status: 'completed' | 'failed'
   failed_step: 'research' | 'writer' | 'verification' | null
   question: string
@@ -44,6 +49,7 @@ export interface GuideResponse {
 }
 
 export interface GuideRequest {
+  retrieval_scope?: 'library' | 'web' | 'mixed'
   work_id: string
   source_ids: string[] | null
   audience: string
@@ -52,6 +58,8 @@ export interface GuideRequest {
 }
 
 export interface GuideCardRetryRequest {
+  retrieval_scope?: 'library' | 'web' | 'mixed'
+  search_query?: string
   work_id: string
   source_ids: string[] | null
   audience: string

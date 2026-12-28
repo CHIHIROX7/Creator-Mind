@@ -15,7 +15,9 @@ from app.core.errors import ApiError
 from app.models.source import Source
 from app.models.work import Work
 from app.schemas.source import EvidenceItem, SearchRequest
+from app.schemas.web_search import WebCheck, WebEvidence
 from app.services.llm import ModelError
+from app.services.web_search import check_web_claims, search_web
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/guides", tags=["guides"])
@@ -28,6 +30,7 @@ class GuideRequest(BaseModel):
     source_ids: list[UUID] | None = Field(default=None, max_length=100)
     audience: str = Field(default="普通读者", min_length=1, max_length=100)
     card_count: int = Field(default=3, ge=3, le=5)
+    retrieval_scope: Literal["library", "web", "mixed"] = "library"
     mode: Literal["keyword", "semantic"] = "keyword"
 
     @field_validator("audience")
@@ -46,6 +49,11 @@ class GuideRequest(BaseModel):
 
 
 class GuideCard(BaseModel):
+    retrieved_count: int | None = Field(default=None, ge=0)
+    web_evidence: list[WebEvidence] = Field(default_factory=list)
+    web_checks: list[WebCheck] = Field(default_factory=list)
+    web_warning: str | None = None
+    research_scope: Literal["library", "article_only", "web", "mixed"] = "library"
     status: Literal["completed", "failed"]
     failed_step: Literal["research", "writer", "verification"] | None = None
     question: str
@@ -66,11 +74,13 @@ class GuideResponse(BaseModel):
 
 
 class GuideCardRetryRequest(BaseModel):
+    search_query: str = Field(default="", max_length=1000)
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     work_id: UUID
     source_ids: list[UUID] | None = Field(default=None, max_length=100)
     audience: str = Field(default="普通读者", min_length=1, max_length=100)
+    retrieval_scope: Literal["library", "web", "mixed"] = "library"
     mode: Literal["keyword", "semantic"] = "keyword"
     question: str = Field(min_length=4, max_length=300)
     paragraph_index: int = Field(ge=0)
@@ -151,20 +161,24 @@ async def build_card(
     mode: Literal["keyword", "semantic"],
     source_ids: list[UUID] | None,
     work_id: UUID,
+    search_query: str = "",
+    retrieval_scope: Literal["library", "web", "mixed"] = "library",
 ) -> GuideCard:
     try:
-        found = await research(
-            db,
-            user_id,
-            SearchRequest(
-                query=question,
-                context=paragraph_text[:1000],
-                mode=mode,
-                source_ids=source_ids,
-                limit=5,
-            ),
-        )
-        evidence = [EvidenceItem.model_validate(source) for source in found.sources]
+        evidence = []
+        if retrieval_scope != "web":
+            found = await research(
+                db,
+                user_id,
+                SearchRequest(
+                    query=search_query.strip() or question,
+                    context=paragraph_text[:1000],
+                    mode=mode,
+                    source_ids=source_ids,
+                    limit=5,
+                ),
+            )
+            evidence = [EvidenceItem.model_validate(source) for source in found.sources]
     except Exception:
         logger.exception("Guide research failed (work_id=%s)", work_id)
         return failed_card(
@@ -175,13 +189,27 @@ async def build_card(
             "资料检索暂不可用；其他导读卡仍会保留。",
         )
 
+    web_evidence = []
+    web_warning = None
+    if retrieval_scope in {"web", "mixed"}:
+        try:
+            web_evidence = await run_in_threadpool(search_web, search_query.strip() or question)
+            if not web_evidence:
+                web_warning = "联网搜索未返回可用片段，可调整关键词后重试。"
+        except Exception:
+            logger.warning("Guide web search unavailable (work_id=%s)", work_id)
+            web_warning = "联网搜索暂不可用，已保留文章解释和可用本地资料。"
+    # Reserve model context for both sources when mixed retrieval is selected.
+    local_context = evidence[:3] if web_evidence else evidence[:5]
+    web_context = web_evidence[:2] if local_context else web_evidence[:5]
+    model_evidence = [source.model_dump(mode="json") for source in local_context + web_context]
     try:
         answer = await run_in_threadpool(
             write_guide_answer,
             question,
             paragraph_text,
             audience,
-            [source.model_dump(mode="json") for source in evidence],
+            model_evidence,
         )
     except Exception:
         logger.exception("Guide writing failed (work_id=%s)", work_id)
@@ -192,6 +220,8 @@ async def build_card(
             paragraph_index=paragraph_index,
             paragraph_text=paragraph_text,
             evidence=evidence,
+            web_evidence=web_evidence,
+            web_warning=web_warning,
             error_message="解释生成暂不可用；请重试这张卡。",
         )
 
@@ -213,9 +243,36 @@ async def build_card(
             short_answer=answer.short_answer,
             explanation=answer.explanation,
             evidence=used_evidence,
+            web_evidence=web_evidence,
+            web_warning=web_warning,
             error_message="核查暂不可用；请重试这张卡。",
         )
+    for item in web_evidence:
+        item.cited = item.evidence_id in answer.evidence_ids
+    web_checks = []
+    if web_evidence:
+        try:
+            web_checks = await run_in_threadpool(
+                check_web_claims,
+                paragraph_text,
+                f"{answer.short_answer}\n{answer.explanation}",
+                web_evidence,
+            )
+            if not web_checks:
+                web_warning = "未提取到可核查事实，可调整问题或补充更具体的资料。"
+        except Exception:
+            logger.warning("Web evidence check unavailable (work_id=%s)", work_id)
+            web_warning = "联网核查暂不可用；回答与搜索资料已保留，可重新检索并核查。"
+    if not used_evidence:
+        verification = VerificationResult(status="not_verified", verification_notes=[])
     return GuideCard(
+        retrieved_count=len(evidence) + len(web_evidence),
+        web_evidence=web_evidence,
+        web_checks=web_checks,
+        web_warning=web_warning,
+        research_scope=retrieval_scope
+        if retrieval_scope != "library"
+        else ("article_only" if source_ids == [] else "library"),
         status="completed",
         question=question,
         paragraph_index=paragraph_index,
@@ -242,7 +299,8 @@ async def generate_guide(
     work = await owned_work(db, identity.user.id, body.work_id)
     if len(work.content) > 30_000:
         raise HTTPException(413, "文章超过 3 万字，请缩短后再生成导读。")
-    await validate_source_scope(db, identity.user.id, body.source_ids)
+    if body.retrieval_scope != "web":
+        await validate_source_scope(db, identity.user.id, body.source_ids)
     paragraphs = article_paragraphs(work.content)
     if not paragraphs:
         raise HTTPException(422, "文章正文为空，无法生成导读。")
@@ -272,6 +330,7 @@ async def generate_guide(
                 audience=body.audience,
                 mode=body.mode,
                 source_ids=body.source_ids,
+                retrieval_scope=body.retrieval_scope,
                 work_id=work.id,
             )
         )
@@ -299,7 +358,8 @@ async def retry_guide_card(
     paragraphs = article_paragraphs(work.content)
     if body.paragraph_index >= len(paragraphs):
         raise HTTPException(422, "文章段落定位已变化，请重新生成导读。")
-    await validate_source_scope(db, identity.user.id, body.source_ids)
+    if body.retrieval_scope != "web":
+        await validate_source_scope(db, identity.user.id, body.source_ids)
     return await build_card(
         db,
         identity.user.id,
@@ -310,4 +370,6 @@ async def retry_guide_card(
         mode=body.mode,
         source_ids=body.source_ids,
         work_id=work.id,
+        search_query=body.search_query,
+        retrieval_scope=body.retrieval_scope,
     )

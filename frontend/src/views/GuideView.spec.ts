@@ -37,6 +37,7 @@ function testRouter() {
   return createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/library', name: 'library', component: { template: '<div />' } },
       { path: '/guide', name: 'guide', component: GuideView },
       { path: '/creation', name: 'creation', component: { template: '<div />' } },
     ],
@@ -74,6 +75,59 @@ describe('interactive knowledge guide', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('explains missing evidence and retries one card with the current keywords and scope', async () => {
+    const view = await openGuide()
+    const noEvidence = { ...card, evidence: [], retrieved_count: 0, verification: { status: 'not_verified' as const, verification_notes: [] } }
+    vi.spyOn(guidesApi, 'generate').mockResolvedValue({ status: 'completed', work_id: 'work-1', work_title: '文章', cards: [noEvidence] })
+    const retry = vi.spyOn(guidesApi, 'retryCard').mockResolvedValue(card)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.text()).toContain('根据文章解释')
+    expect(view.text()).toContain('素材库未检索到匹配片段')
+    await view.get('input[aria-label="导读检索关键词"]').setValue('开放时间')
+    const button = view.findAll('button').find(b => b.text() === '重新检索并核查本卡')!
+    await button.trigger('click')
+    await flushPromises()
+    expect(retry).toHaveBeenCalledWith(expect.objectContaining({ work_id: 'work-1', search_query: '开放时间', source_ids: null }))
+    expect(view.text()).toContain('有证据支持')
+  })
+
+  it('sends web scope and shows external search links and snippet provenance', async () => {
+    const view = await openGuide()
+    const generate = vi.spyOn(guidesApi, 'generate').mockResolvedValue({
+      status: 'completed', work_id: 'work-1', work_title: '联网导读', cards: [{ ...card, evidence: [], research_scope: 'web', web_checks: [{ claim: '图书馆于2020年开放', scope: 'article', verdict: 'contradicted', reason: '资料明确写2024年', evidence_id: 'W1', quote: '2024年开放', correction: '应为2024年' }], web_evidence: [{ evidence_id: 'W1', title: '阅读推广网页', url: 'https://example.com/report', excerpt: '网页摘要', retrieved_at: '2026-12-01T00:00:00Z', cited: true, content_type: 'search_snippet' }], verification: { status: 'not_verified', verification_notes: [] } }],
+    })
+    await view.get('select[aria-label="导读检索来源"]').setValue('web')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(generate).toHaveBeenCalledWith(expect.objectContaining({ retrieval_scope: 'web' }))
+    expect(view.get('a[href="https://example.com/report"]').text()).toContain('阅读推广网页')
+    expect(view.text()).toContain('网页搜索摘要')
+    expect(view.text()).toContain('已被回答引用')
+    expect(view.text()).toContain('与资料矛盾（可能有误）')
+    expect(view.text()).toContain('建议更正：应为2024年')
+  })
+
+  it('keeps uncited search references visible without marking the card unsupported', async () => {
+    const view = await openGuide()
+    const excerpt = '电话的使用促进了日常问候语的传播。这是检索结果中的补充内容。'
+    vi.spyOn(guidesApi, 'generate').mockResolvedValue({
+      status: 'completed', work_id: 'work-1', work_title: '参考导读', cards: [{
+        ...card, evidence: [], verification: { status: 'not_verified', verification_notes: [] },
+        web_checks: [{ claim: '相关概括', scope: 'answer', verdict: 'insufficient', reason: '未直接匹配', evidence_id: null, quote: '', correction: '' }],
+        web_evidence: [{ evidence_id: 'W1', title: '问候语研究', url: 'https://example.com/reference', excerpt, retrieved_at: '2026-12-01T00:00:00Z', cited: false, content_type: 'search_snippet' }],
+      }],
+    })
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(view.get('.guide-status').text()).toBe('相关资料供参考')
+    expect(view.get('.guide-summary').text()).toContain('1张附参考资料0项需要留意')
+    expect(view.text()).toContain('简短大意：电话的使用促进了日常问候语的传播。')
+    expect(view.text()).toContain(excerpt)
+    expect(view.get('[aria-label="联网逐条核查"]').attributes('open')).toBeUndefined()
+    expect(view.get('a[href="https://example.com/reference"]').text()).toContain('问候语研究')
+  })
 
   it('generates cards, marks edited explanations for review, and rechecks them', async () => {
     const view = await openGuide()

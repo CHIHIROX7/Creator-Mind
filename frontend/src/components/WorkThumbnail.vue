@@ -6,7 +6,7 @@ defineProps<{ work: Work }>()
 </script>
 <template>
   <div class="work-thumbnail" :class="work.kind || 'article'" aria-hidden="true">
-    <template v-if="work.kind === 'diagram'"><span class="preview-label">{{ (work.data as Diagram)?.template === 'timeline' ? '时间线' : '流程图' }}</span><div class="mini-flow"><template v-for="node in (work.data as Diagram)?.nodes?.slice(0, 3)" :key="node.order"><i></i><span>{{ node.text }}</span></template></div></template>
+    <template v-if="work.kind === 'diagram'"><span class="preview-label">{{ (work.data as Diagram)?.template === 'timeline' ? '时间线' : (work.data as Diagram)?.template === 'outline' ? '内容脉络' : '流程图' }}</span><div class="mini-flow"><template v-for="node in (work.data as Diagram)?.nodes?.slice(0, 3)" :key="node.order"><i></i><span>{{ node.heading || node.text }}</span></template></div></template>
     <template v-else-if="work.kind === 'guide'"><span class="preview-label">阅读问题卡</span><div class="mini-cards"><span v-for="(card, i) in (work.data as SavedGuide)?.cards?.slice(0, 3)" :key="i"><b>0{{ i + 1 }}</b>{{ card.question }}</span></div></template>
     <template v-else><span class="preview-label">MANUSCRIPT / 正文</span><strong>{{ work.title }}</strong><p>{{ work.content.slice(0, 130) }}</p><div class="paper-rule"></div></template>
   </div>

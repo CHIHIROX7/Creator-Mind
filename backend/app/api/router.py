@@ -8,6 +8,7 @@ from app.api.routes import (
     diagrams,
     guides,
     health,
+    shared_materials,
     sources,
     workflow,
     works,
@@ -27,3 +28,5 @@ api_router.include_router(works.router)
 api_router.include_router(guides.router)
 
 api_router.include_router(diagrams.router)
+
+api_router.include_router(shared_materials.router)

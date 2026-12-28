@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.agents.research import VerificationResult
 from app.schemas.diagram import Diagram
 from app.schemas.source import EvidenceItem
+from app.schemas.web_search import WebCheck, WebEvidence
 
 
 class ProjectPayload(BaseModel):
@@ -22,6 +23,11 @@ class ProjectOut(ProjectPayload):
 
 
 class SavedGuideCard(BaseModel):
+    retrieved_count: int | None = Field(default=None, ge=0)
+    web_evidence: list[WebEvidence] = Field(default_factory=list, max_length=5)
+    web_checks: list[WebCheck] = Field(default_factory=list, max_length=6)
+    web_warning: str | None = None
+    research_scope: Literal["library", "article_only", "web", "mixed"] = "library"
     status: Literal["completed", "failed"]
     failed_step: Literal["research", "writer", "verification"] | None = None
     question: str = Field(max_length=1000)

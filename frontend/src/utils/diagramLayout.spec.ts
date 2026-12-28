@@ -46,7 +46,12 @@ it('renders every node shape while keeping labels and evidence in the shared pre
     nodes: shapes.map((shape, i) => ({ order: i + 1, time: null, status: 'supported',
       text: '节点内容', evidence_ids: ['E1'], shape })),
   }
-  drawDiagram(canvas, data, false)
+  data.nodes[0].position = { x: 800, y: 400 }
+  data.nodes[0].width = 360
+  data.nodes[0].font_size = 28
+  const layout = drawDiagram(canvas, data, false)
+  expect(layout.nodes[0]).toMatchObject({ x: 800, y: 400, width: 360 })
+  expect(layout.width).toBeGreaterThanOrEqual(1208)
   expect(lineTo).toHaveBeenCalled()
   expect(draw.mock.calls.filter(([text]) => text === '节点内容')).toHaveLength(shapes.length)
 })

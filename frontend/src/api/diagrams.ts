@@ -3,16 +3,30 @@ import { request } from './client'
 export interface DiagramInput {
   input_type: 'work' | 'source'
   input_id: string
-  template: 'flowchart' | 'timeline'
+  template: 'auto' | 'flowchart' | 'timeline' | 'outline'
   focus: string
 }
 
 export interface DiagramNode {
+  heading?: string | null
   order: number
   text: string
   time: string | null
   evidence_ids: string[]
   status: 'supported' | 'needs_review'
+  label_override?: string | null
+  note_override?: string | null
+  fill?: string
+  stroke?: string
+  text_color?: string
+  bold?: boolean
+  italic?: boolean
+  font_family?: string | null
+  text_offset?: { x: number; y: number } | null
+  height?: number
+  width?: number
+  font_size?: number
+  position?: { x: number; y: number } | null
   shape?: DiagramNodeShape
 }
 
@@ -27,6 +41,9 @@ export const diagramNodeShapes: { value: DiagramNodeShape; label: string }[] = [
 ]
 
 export interface Diagram extends Omit<DiagramInput, 'focus'> {
+  connections?: { color?: string; line_width?: number; label: string; bend?: { x: number; y: number } | null; dashed?: boolean; arrow?: boolean }[]
+  appearance?: { background?: string; pattern?: 'plain' | 'grid' | 'dots'; font_family?: string; text_color?: string; accent_color?: string; title_color?: string; title_size?: number; header_text?: string | null; footer_text?: string | null }
+  orientation?: 'horizontal' | 'vertical'
   title: string
   source_title: string
   scope: string

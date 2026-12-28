@@ -62,6 +62,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     async def validate_source_scope(*_args):
         return None
 
+    monkeypatch.setattr(guides, "check_web_claims", lambda *_: [])
     monkeypatch.setattr(guides, "owned_work", owned_work)
     monkeypatch.setattr(guides, "validate_source_scope", validate_source_scope)
     with TestClient(app) as browser:
@@ -71,11 +72,13 @@ def client(monkeypatch: pytest.MonkeyPatch):
 def test_question_planner_validates_structure_and_paragraph_indices(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    payload = {"cards": [
-        {"question": "图书馆何时开放？", "paragraph_index": 0},
-        {"question": "文章提到哪些服务？", "paragraph_index": 1},
-        {"question": "读者可以如何参与？", "paragraph_index": 0},
-    ]}
+    payload = {
+        "cards": [
+            {"question": "图书馆何时开放？", "paragraph_index": 0},
+            {"question": "文章提到哪些服务？", "paragraph_index": 1},
+            {"question": "读者可以如何参与？", "paragraph_index": 0},
+        ]
+    }
 
     def generate(system, prompt):
         assert "JSON Schema" in system
@@ -83,9 +86,7 @@ def test_question_planner_validates_structure_and_paragraph_indices(
         return json.dumps(payload, ensure_ascii=False)
 
     monkeypatch.setattr(guide_agent, "generate_text", generate)
-    plan = guide_agent.plan_guide_questions(
-        "青禾图书馆", ["第一段", "第二段"], "普通读者", 3
-    )
+    plan = guide_agent.plan_guide_questions("青禾图书馆", ["第一段", "第二段"], "普通读者", 3)
     assert plan.cards[1].paragraph_index == 1
 
     payload["cards"][0]["paragraph_index"] = 2
@@ -99,11 +100,13 @@ def test_writer_rejects_evidence_ids_outside_retrieved_results(
     monkeypatch.setattr(
         guide_agent,
         "generate_text",
-        lambda *_: json.dumps({
-            "short_answer": "回答",
-            "explanation": "解释",
-            "evidence_ids": ["E9"],
-        }),
+        lambda *_: json.dumps(
+            {
+                "short_answer": "回答",
+                "explanation": "解释",
+                "evidence_ids": ["E9"],
+            }
+        ),
     )
     with pytest.raises(ModelError, match="引用无效"):
         guide_agent.write_guide_answer("问题是什么？", "文章段落", "普通读者", [_evidence()])
@@ -113,11 +116,13 @@ def test_generate_guide_runs_question_research_writer_and_verification(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = []
-    plan = guide_agent.GuidePlan(cards=[
-        guide_agent.GuideQuestion(question="图书馆何时开放？", paragraph_index=0),
-        guide_agent.GuideQuestion(question="文章介绍什么服务？", paragraph_index=1),
-        guide_agent.GuideQuestion(question="读者可以如何参与？", paragraph_index=0),
-    ])
+    plan = guide_agent.GuidePlan(
+        cards=[
+            guide_agent.GuideQuestion(question="图书馆何时开放？", paragraph_index=0),
+            guide_agent.GuideQuestion(question="文章介绍什么服务？", paragraph_index=1),
+            guide_agent.GuideQuestion(question="读者可以如何参与？", paragraph_index=0),
+        ]
+    )
     monkeypatch.setattr(guides, "plan_guide_questions", lambda *_: (calls.append("plan"), plan)[1])
 
     async def research(_db, user_id, request):
@@ -146,13 +151,16 @@ def test_generate_guide_runs_question_research_writer_and_verification(
     monkeypatch.setattr(guides, "research", research)
     monkeypatch.setattr(guides, "write_guide_answer", write)
     monkeypatch.setattr(guides, "verify_draft", verify)
-    response = client.post("/guides/generate", json={
-        "work_id": str(WORK_ID),
-        "source_ids": [str(SOURCE_ID)],
-        "audience": "普通读者",
-        "card_count": 3,
-        "mode": "keyword",
-    })
+    response = client.post(
+        "/guides/generate",
+        json={
+            "work_id": str(WORK_ID),
+            "source_ids": [str(SOURCE_ID)],
+            "audience": "普通读者",
+            "card_count": 3,
+            "mode": "keyword",
+        },
+    )
 
     assert response.status_code == 200
     result = response.json()
@@ -167,11 +175,13 @@ def test_generate_guide_runs_question_research_writer_and_verification(
 def test_one_card_research_failure_does_not_discard_other_cards(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    plan = guide_agent.GuidePlan(cards=[
-        guide_agent.GuideQuestion(question="问题一是什么？", paragraph_index=0),
-        guide_agent.GuideQuestion(question="问题二是什么？", paragraph_index=1),
-        guide_agent.GuideQuestion(question="问题三是什么？", paragraph_index=0),
-    ])
+    plan = guide_agent.GuidePlan(
+        cards=[
+            guide_agent.GuideQuestion(question="问题一是什么？", paragraph_index=0),
+            guide_agent.GuideQuestion(question="问题二是什么？", paragraph_index=1),
+            guide_agent.GuideQuestion(question="问题三是什么？", paragraph_index=0),
+        ]
+    )
     monkeypatch.setattr(guides, "plan_guide_questions", lambda *_: plan)
     count = 0
 
@@ -206,18 +216,22 @@ def test_one_card_research_failure_does_not_discard_other_cards(
     assert result["cards"][1]["verification"]["status"] == "not_verified"
 
 
-@pytest.mark.parametrize("payload", [
-    {"work_id": str(WORK_ID), "card_count": 2},
-    {"work_id": str(WORK_ID), "source_ids": [str(SOURCE_ID), str(SOURCE_ID)]},
-    {"work_id": str(WORK_ID), "unexpected": True},
-    {"work_id": str(WORK_ID), "audience": "   "},
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"work_id": str(WORK_ID), "card_count": 2},
+        {"work_id": str(WORK_ID), "source_ids": [str(SOURCE_ID), str(SOURCE_ID)]},
+        {"work_id": str(WORK_ID), "unexpected": True},
+        {"work_id": str(WORK_ID), "audience": "   "},
+    ],
+)
 def test_invalid_guide_requests_are_rejected(client: TestClient, payload: dict) -> None:
     assert client.post("/guides/generate", json=payload).status_code == 422
 
 
+@pytest.mark.parametrize("search_query", ["", "图书馆 开放时间"])
 def test_retry_rebuilds_only_the_requested_paragraph_card(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, search_query: str
 ) -> None:
     calls = []
 
@@ -238,13 +252,93 @@ def test_retry_rebuilds_only_the_requested_paragraph_card(
         "verify_draft",
         lambda *_: guides.VerificationResult(status="not_verified", verification_notes=[]),
     )
-    response = client.post("/guides/retry-card", json={
-        "work_id": str(WORK_ID),
-        "question": "开放时间是什么？",
-        "paragraph_index": 1,
-    })
+    response = client.post(
+        "/guides/retry-card",
+        json={
+            "work_id": str(WORK_ID),
+            "question": "开放时间是什么？",
+            "search_query": search_query,
+            "paragraph_index": 1,
+        },
+    )
 
     assert response.status_code == 200
     result = response.json()
     assert result["paragraph_text"] == "第二段介绍开放时间。"
-    assert calls == ["开放时间是什么？"]
+    assert calls == [search_query or "开放时间是什么？"]
+    assert result["retrieved_count"] == 0
+    assert result["research_scope"] == "library"
+
+
+def test_web_results_are_given_to_writer_and_returned_with_citations(client, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.schemas.web_search import WebEvidence
+
+    monkeypatch.setattr(
+        guides,
+        "search_web",
+        lambda _: [
+            WebEvidence(
+                evidence_id="W1",
+                title="网页资料",
+                url="https://example.com/report",
+                excerpt="网页摘要介绍阅读推广。",
+                retrieved_at=datetime.now(UTC),
+            )
+        ],
+    )
+
+    def writer(question, paragraph, audience, evidence):
+        assert evidence[0]["evidence_id"] == "W1"
+        assert evidence[0]["url"] == "https://example.com/report"
+        return guide_agent.GuideAnswer(
+            short_answer="阅读推广",
+            explanation="根据搜索摘要介绍阅读推广。",
+            evidence_ids=["W1"],
+        )
+
+    monkeypatch.setattr(guides, "write_guide_answer", writer)
+    response = client.post(
+        "/guides/retry-card",
+        json={
+            "work_id": str(WORK_ID),
+            "question": "如何推广阅读？",
+            "paragraph_index": 0,
+            "retrieval_scope": "web",
+        },
+    )
+    assert response.status_code == 200
+    card = response.json()
+    assert card["web_evidence"][0]["cited"] is True
+    assert card["research_scope"] == "web"
+    assert card["verification"]["status"] != "verified"
+
+
+def test_web_failure_keeps_article_explanation_and_reports_warning(client, monkeypatch):
+    def unavailable(_):
+        raise RuntimeError("private upstream details")
+
+    monkeypatch.setattr(guides, "search_web", unavailable)
+    monkeypatch.setattr(
+        guides,
+        "write_guide_answer",
+        lambda *_: guide_agent.GuideAnswer(
+            short_answer="根据文章介绍图书馆。",
+            explanation="文章解释。",
+            evidence_ids=[],
+        ),
+    )
+    response = client.post(
+        "/guides/retry-card",
+        json={
+            "work_id": str(WORK_ID),
+            "question": "文章介绍什么？",
+            "paragraph_index": 0,
+            "retrieval_scope": "web",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["short_answer"]
+    assert "暂不可用" in response.json()["web_warning"]
+    assert "private" not in response.text
