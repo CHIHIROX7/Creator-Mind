@@ -5,8 +5,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from alembic import op
 
-revision = "20261229_0009"
-down_revision = "20261228_0008"
+revision = "20261231_0011"
+down_revision = "20261230_0010"
 branch_labels = None
 depends_on = None
 
@@ -18,7 +18,9 @@ def upgrade():
     op.create_table(
         "creation_jobs",
         sa.Column("id", sa.Uuid, primary_key=True),
-        sa.Column("user_id", sa.Uuid, sa.ForeignKey("users.id"), nullable=False),
+        sa.Column(
+            "user_id", sa.Uuid, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("request_id", sa.Uuid, nullable=False),
         sa.Column("payload", JSONB, nullable=False),
         sa.Column("status", sa.String(16), nullable=False),

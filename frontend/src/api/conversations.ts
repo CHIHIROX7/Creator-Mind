@@ -17,7 +17,10 @@ export interface Message {
   workflow_result?: ChatWorkflow | null
 }
 
+export type AgentRole = 'auto' | 'editor' | 'researcher' | 'writer' | 'verifier'
 export interface ChatRequest {
+  agent_role?: AgentRole
+  agent_preferences?: { audience: string; tone: 'natural' | 'concise' | 'formal'; format: string }
   request_id: string
   content: string
   mode: 'auto' | 'chat' | 'create_content' | 'retrieve_material' | 'fact_check'
@@ -33,6 +36,8 @@ export interface ChatEvidence {
 }
 type VerificationStatus = 'verified' | 'partial' | 'not_verified'
 export interface ChatWorkflow {
+  agent_role?: AgentRole
+  activity?: { tool: string; status: 'completed' | 'failed' | 'running' }[]
   status?: string
   intent?: string
   draft?: string

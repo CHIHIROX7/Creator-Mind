@@ -12,6 +12,8 @@ class UserOut(BaseModel):
     id: UUID
     username: str
     role: str = "user"
+    display_name: str | None = None
+    avatar_data: str | None = None
 
 
 class SessionOut(BaseModel):
@@ -56,3 +58,14 @@ class PasswordIn(BaseModel):
     def validate_new_password(cls, value: SecretStr) -> SecretStr:
         validate_password(value.get_secret_value())
         return value
+
+
+class ProfileIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    display_name: str = Field(default="", max_length=60)
+
+
+class CloseAccountIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+    confirmation: str = Field(pattern="^注销账号$")

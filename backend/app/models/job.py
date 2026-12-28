@@ -12,7 +12,7 @@ class CreationJob(Base):
     __tablename__ = "creation_jobs"
     __table_args__ = (UniqueConstraint("user_id", "request_id", name="uq_job_request"),)
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     request_id: Mapped[UUID]
     payload: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(16), default="queued")

@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ConversationsView from './ConversationsView.vue'
+import ChatAttachments from '@/components/ChatAttachments.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
 import { conversationsApi } from '@/api/conversations'
@@ -28,6 +29,31 @@ describe('conversation identity boundary', () => {
   })
   afterEach(() => { wrapper?.unmount(); auth.$dispose(); vi.unstubAllGlobals() })
 
+  it('sends selected role and preferences and prepares role follow-up without sending', async () => {
+    vi.mocked(conversationsApi.messages).mockResolvedValue([{ id: 'reply', conversation_id: 'one', role: 'assistant', content: '需要继续检查的正文', created_at: '2026-01-01', workflow_result: { agent_role: 'writer', activity: [{ tool: 'write_draft', status: 'completed' }] } }])
+    vi.mocked(conversationsApi.chat).mockResolvedValue({ user_message: { id: 'user', conversation_id: 'one', role: 'user', content: '核查这段话', created_at: '2026-01-01' }, assistant_message: null, status: 'completed' })
+    wrapper = mount(ConversationsView)
+    await flushPromises()
+    const follow = wrapper.findAll('button').find(button => button.text() === '请核查员检查')!
+    await follow.trigger('click')
+    expect(conversationsApi.chat).not.toHaveBeenCalled()
+    expect(wrapper.get('textarea').element.value).toContain('需要继续检查的正文')
+    expect(wrapper.text()).toContain('本轮协作记录')
+    await wrapper.get('textarea').setValue('核查这段话')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ agent_role: 'verifier', agent_preferences: { audience: '普通读者', tone: 'natural', format: '科普文章' } }))
+  })
+  it('includes ready attachments in the actual chat request', async () => {
+    vi.mocked(conversationsApi.chat).mockResolvedValue({ user_message: { id: 'u', conversation_id: 'one', role: 'user', content: '概括附件', created_at: '2026-01-01' }, assistant_message: null, status: 'completed' })
+    wrapper = mount(ConversationsView)
+    await flushPromises()
+    wrapper.findComponent(ChatAttachments).vm.$emit('change', [{ id: 'attached', status: 'ready', filename: 'notes.txt' }], false)
+    await wrapper.get('textarea').setValue('概括附件')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ use_sources: true, source_ids: ['attached'] }))
+  })
   it('snapshots unsent input before expiry and clears private data immediately', async () => {
     wrapper = mount(ConversationsView)
     await flushPromises()
@@ -78,7 +104,7 @@ describe('conversation identity boundary', () => {
     vi.mocked(conversationsApi.create).mockImplementation(() => new Promise((done, fail) => { resolve = done; reject = fail }))
     wrapper = mount(ConversationsView)
     await flushPromises()
-    await wrapper.get('button').trigger('click')
+    await wrapper.get('button[aria-label="新建对话"]').trigger('click')
     auth.invalidate()
     await flushPromises()
     if (outcome === 'success') resolve({ ...conversation, id: 'late', title: '迟到私有内容' })

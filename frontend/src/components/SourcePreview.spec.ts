@@ -51,3 +51,20 @@ it('offers retry when reading the file fails', async () => {
   expect(view.get('pre').text()).toBe('retry works')
   view.unmount()
 })
+
+it('paginates without losing Unicode content and supports continuous reading', async () => {
+  const content = '甲😀'.repeat(900)
+  vi.mocked(api.readSource).mockResolvedValue(new NodeBlob([content]) as unknown as Blob)
+  const view = mount(SourcePreview, { props: { source } })
+  await flushPromises()
+  const first = view.get('pre').element.textContent
+  const next = view.findAll('button').find(button => button.text() === '下一页')!
+  expect(view.text()).toContain('非原文页码')
+  await next.trigger('click')
+  const second = view.get('pre').element.textContent
+  expect(first! + second!).toBe(content)
+  expect(next.attributes('disabled')).toBeDefined()
+  await view.findAll('button').find(button => button.text() === '连续阅读')!.trigger('click')
+  expect(view.get('pre').element.textContent).toBe(content)
+  view.unmount()
+})

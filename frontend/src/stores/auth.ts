@@ -23,6 +23,11 @@ export const useAuthStore = defineStore('auth', () => {
   let csrfTask: Promise<string> | null = null
   const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('creatormind-auth')
 
+  const logoutGuards = new Set<() => Promise<boolean>>()
+  function beforeLogout(guard: () => Promise<boolean>) {
+    logoutGuards.add(guard)
+    return () => logoutGuards.delete(guard)
+  }
   function onPrivateReset(callback: (reason: ResetReason) => void) {
     resets.add(callback)
     return () => resets.delete(callback)
@@ -123,6 +128,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
   async function logout() {
     if (status.value === 'loggingOut') return
+    for (const guard of logoutGuards) if (!await guard()) return
     reset('logout')
     status.value = 'loggingOut'
     notice.value = ''
@@ -156,11 +162,33 @@ export const useAuthStore = defineStore('auth', () => {
       throw error
     }
   }
+  async function updateProfile(operation: () => Promise<AuthUser>) {
+    const epoch = authEpoch.value
+    const result = await operation()
+    if (epoch !== authEpoch.value) throw new StaleRequestError()
+    user.value = result
+    channel?.postMessage({ type: 'profileChanged' })
+  }
+  const saveProfile = (name: string) => updateProfile(() => authApi.profile(name))
+  const uploadAvatar = (file: File) => updateProfile(() => authApi.avatar(file))
+  const removeAvatar = () => updateProfile(() => authApi.removeAvatar())
+  async function closeAccount(password: string, confirmation: string) {
+    const epoch = authEpoch.value
+    await authApi.closeAccount(password, confirmation)
+    if (epoch !== authEpoch.value) return
+    reset('logout')
+    clearCsrf()
+    status.value = 'anonymous'
+    notice.value = '账号已注销。'
+    channel?.postMessage({ type: 'logout' })
+  }
   async function receiveBroadcast(data: unknown) {
     if (!data || typeof data !== 'object' || !('type' in data)) return
     if (data.type === 'logout') {
       reset('logout'); clearCsrf(); status.value = 'anonymous'
       notice.value = '另一个标签页已发起退出，本地内容已清除。'
+    } else if (data.type === 'profileChanged') {
+      if (authenticated.value) await confirmIdentity()
     } else if (data.type === 'changed') {
       reset('changed'); clearCsrf(); status.value = 'unknown'
       await confirmIdentity()
@@ -175,7 +203,8 @@ export const useAuthStore = defineStore('auth', () => {
     channel?.close()
     if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus)
     resets.clear()
+    logoutGuards.clear()
   })
   registerAuthProvider({ epoch: () => authEpoch.value, csrf: ensureCsrf, invalid: invalidate, csrfInvalid: clearCsrf, allowed: () => authenticated.value })
-  return { status, user, expiresAt, csrfToken, csrfExpiresAt, authEpoch, suspendedUserId, notice, authenticated, onPrivateReset, invalidate, ensureCsrf, confirmIdentity, login, logout, changePassword, receiveBroadcast }
+  return { status, user, expiresAt, csrfToken, csrfExpiresAt, authEpoch, suspendedUserId, notice, authenticated, beforeLogout, onPrivateReset, invalidate, ensureCsrf, confirmIdentity, login, logout, changePassword, saveProfile, uploadAvatar, removeAvatar, closeAccount, receiveBroadcast }
 })

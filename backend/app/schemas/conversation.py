@@ -44,6 +44,13 @@ class MessageOut(BaseModel):
     workflow_result: dict[str, Any] | None = None
 
 
+class AgentPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    audience: str = Field(default="普通读者", min_length=1, max_length=100)
+    tone: Literal["natural", "concise", "formal"] = "natural"
+    format: str = Field(default="科普文章", min_length=1, max_length=100)
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_id: UUID
@@ -52,6 +59,8 @@ class ChatRequest(BaseModel):
     use_sources: bool = False
     source_ids: list[UUID] | None = Field(default=None, max_length=100)
     search_mode: Literal["semantic", "keyword"] = "keyword"
+    agent_role: Literal["auto", "editor", "researcher", "writer", "verifier"] = "auto"
+    agent_preferences: AgentPreferences = Field(default_factory=AgentPreferences)
 
 
 class ChatReply(BaseModel):

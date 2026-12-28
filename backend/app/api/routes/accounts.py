@@ -10,7 +10,6 @@ from app.api.deps import CsrfProtected, CurrentIdentity, DbSession
 from app.core.errors import ApiError
 from app.core.security import hash_password, normalize_username, validate_password
 from app.models import AuthSession, User
-from app.schemas.auth import UserOut
 from app.services.auth_rate_limit import check_login
 
 router = APIRouter(tags=["accounts"])
@@ -37,7 +36,11 @@ class Activation(BaseModel):
     is_active: bool
 
 
-class Account(UserOut):
+class Account(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    username: str
+    role: str
     is_active: bool
     created_at: datetime
 
