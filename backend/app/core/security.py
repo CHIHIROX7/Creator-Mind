@@ -41,8 +41,14 @@ def normalize_username(value: str) -> str:
 
 
 def validate_password(value: str) -> str:
-    if not isinstance(value, str) or not 15 <= len(value) <= 128:
-        raise ValueError("密码长度必须为15–128个字符；不会裁剪空格或截断密码。")
+    if not isinstance(value, str) or not 1 <= len(value) <= 128:
+        raise ValueError("密码不能超过128个字符；不会裁剪空格或截断密码。")
+    if not (
+        re.search(r"[A-Za-z]", value)
+        and re.search(r"[0-9]", value)
+        and any(not ch.isalnum() and not ch.isspace() for ch in value)
+    ):
+        raise ValueError("密码须包含英文字母、数字和特殊字符。")
     try:
         value.encode("utf-8")
     except UnicodeEncodeError:

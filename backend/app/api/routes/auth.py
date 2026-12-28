@@ -12,6 +12,8 @@ from app.core.csrf import (
     require_csrf,
     set_auth_cookie,
 )
+from app.core.errors import ApiError
+from app.models.audit import AuditEvent
 from app.schemas.auth import (
     CloseAccountIn,
     CsrfOut,
@@ -55,13 +57,37 @@ async def csrf(request: Request, response: Response) -> CsrfOut:
 
 @router.post("/login", response_model=LoginOut, dependencies=[Depends(require_csrf)])
 async def login(payload: LoginIn, request: Request, response: Response, db: DbSession) -> LoginOut:
-    identity, token = await service.login(
-        db,
-        payload.username,
-        payload.password.get_secret_value(),
-        request.cookies.get(settings.session_cookie_name),
-        request.client.host if request.client else "unknown",
+    try:
+        identity, token = await service.login(
+            db,
+            payload.username,
+            payload.password.get_secret_value(),
+            request.cookies.get(settings.session_cookie_name),
+            request.client.host if request.client else "unknown",
+        )
+    except ApiError as exc:
+        if exc.code == "INVALID_CREDENTIALS":
+            db.add(
+                AuditEvent(
+                    category="login",
+                    action="login",
+                    actor=payload.username,
+                    target="",
+                    result="failed",
+                )
+            )
+            await db.commit()
+        raise
+    db.add(
+        AuditEvent(
+            category="login",
+            action="login",
+            actor=identity.user.username,
+            target="",
+            result="success",
+        )
     )
+    await db.commit()
     return login_out(response, identity, token)
 
 

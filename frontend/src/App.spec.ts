@@ -53,8 +53,8 @@ describe('application mount boundary', () => {
     const oldForm = wrapper.get('form').element
     const inputs = wrapper.findAll('input[type="password"]')
     await inputs[0].setValue(' current password ')
-    await inputs[1].setValue(' long new password ')
-    await inputs[2].setValue(' long new password ')
+    await inputs[1].setValue(' long new password 1! ')
+    await inputs[2].setValue(' long new password 1! ')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(auth.authEpoch).toBe(1)

@@ -22,27 +22,27 @@ describe('password form', () => {
     await inputs[1].setValue(password)
     await inputs[2].setValue(password)
   }
-  it('validates 15–128 characters without trimming spaces', async () => {
+  it('validates required character types without trimming spaces', async () => {
     const change = vi.spyOn(auth, 'changePassword').mockResolvedValue(undefined)
     await fill('short')
     await wrapper.get('form').trigger('submit')
     expect(change).not.toHaveBeenCalled()
-    await fill(' 1234567890123 ')
+    await fill(' A123456789012! ')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(change).toHaveBeenCalledWith(' current password ', ' 1234567890123 ')
+    expect(change).toHaveBeenCalledWith(' current password ', ' A123456789012! ')
     expect(wrapper.findAll('input[type="password"]').every((input) => (input.element as HTMLInputElement).value === '')).toBe(true)
   })
   it('counts non-BMP passwords as characters rather than UTF16 units', async () => {
     const change = vi.spyOn(auth, 'changePassword').mockResolvedValue(undefined)
-    await fill('𝒜'.repeat(128))
+    await fill('𝒜'.repeat(125) + 'a1!')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(change).toHaveBeenCalledTimes(1)
   })
   it('keeps incorrect current password as a form error without logging out', async () => {
     vi.spyOn(auth, 'changePassword').mockRejectedValue(new ApiError('当前密码错误', 400, 'INVALID_CURRENT_PASSWORD'))
-    await fill('long enough password')
+    await fill('long enough password 1!')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('当前密码错误')
@@ -51,7 +51,7 @@ describe('password form', () => {
   it('drops late form errors and clears secrets after identity expiry', async () => {
     let reject!: (error: Error) => void
     vi.spyOn(auth, 'changePassword').mockImplementation(() => new Promise((_resolve, fail) => { reject = fail }))
-    await fill('long enough password')
+    await fill('long enough password 1!')
     await wrapper.get('form').trigger('submit')
     auth.invalidate()
     reject(new Error('迟到密码错误'))

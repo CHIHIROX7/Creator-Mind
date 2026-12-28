@@ -1,5 +1,6 @@
 """Import ORM models here so Alembic can discover their metadata."""
 
+from app.models.audit import AuditEvent
 from app.models.auth_session import AuthSession
 from app.models.conversation import Conversation, Message
 from app.models.conversation_memory import AgentMemory, ConversationSummary
@@ -10,6 +11,7 @@ from app.models.work import Project, Work
 
 __all__ = [
     "AgentMemory",
+    "AuditEvent",
     "AuthSession",
     "Conversation",
     "CreationJob",

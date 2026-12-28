@@ -78,7 +78,7 @@ async def cleanup_sessions(db: AsyncSession) -> int:
 def _read_password() -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        password = getpass.getpass("密码（15–128字符，不裁剪空格）：")
+        password = getpass.getpass("密码（包含字母、数字和特殊字符，不超过128字符）：")
         confirmation = getpass.getpass("再次输入密码：")
     validate_password(password)
     validate_password(confirmation)
@@ -131,7 +131,10 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     except ValueError:
-        print("用户名或密码不符合规则；用户名3–32位ASCII，密码15–128字符。", file=sys.stderr)
+        print(
+            "用户名或密码不符合规则；用户名3–32位ASCII，密码须包含字母、数字和特殊字符，最多128字符。",
+            file=sys.stderr,
+        )
         return 1
     except getpass.GetPassWarning:
         print("当前终端不支持隐藏密码输入，操作已取消。", file=sys.stderr)

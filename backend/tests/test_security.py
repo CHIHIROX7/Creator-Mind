@@ -10,7 +10,7 @@ from argon2.low_level import Type
 
 from app.core import security
 
-PASSWORD = " long-password-密碼 "
+PASSWORD = " long-password-密碼-123 "
 
 
 @pytest.mark.parametrize("value", ["abc", " A_B-123 ", "A" * 32])
@@ -26,12 +26,12 @@ def test_invalid_username(value: str) -> None:
         security.normalize_username(value)
 
 
-@pytest.mark.parametrize("password", [" " * 15, PASSWORD, "界" * 128])
+@pytest.mark.parametrize("password", ["a1!", PASSWORD, "a1!" + "界" * 125])
 def test_password_is_preserved(password: str) -> None:
     assert security.validate_password(password) == password
 
 
-@pytest.mark.parametrize("password", ["", "a" * 14, "a" * 129, "a" * 14 + "\ud800"])
+@pytest.mark.parametrize("password", ["", "a" * 14, "a" * 129, "abc123 ", "abc!", "123!", "a1!\ud800"])
 def test_password_validation_does_not_echo(password: str) -> None:
     with pytest.raises(ValueError) as caught:
         security.validate_password(password)

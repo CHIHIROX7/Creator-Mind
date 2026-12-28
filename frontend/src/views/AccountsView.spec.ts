@@ -66,3 +66,26 @@ it('cancels the displayed queued attempt', async () => {
     confirm.mockRestore()
   }
 })
+
+it('filters the administrator directory and opens and cancels account creation', async () => {
+  vi.mocked(request).mockReset()
+  vi.mocked(request).mockImplementation(async (path) => String(path).startsWith('/admin/audit-events') ? { items: [], total: 0 } : ({ items: [
+    { id: 'a', username: 'admin', role: 'admin', is_active: true, created_at: '2026-01-01T00:00:00Z' },
+    { id: 'b', username: 'reader', role: 'user', is_active: false, created_at: '2026-01-01T00:00:00Z' },
+  ].filter(row => (!String(path).includes('q=reader') || row.username === 'reader') && (!String(path).includes('status=active') || row.is_active)), total: String(path).includes('status=active') ? 0 : String(path).includes('q=reader') ? 1 : 2, counts: { all: 2, active: 1, admin: 1 } }))
+  const view = mount(AccountsView, { props: { admin: true }, global: { stubs: { RouterLink: true } } })
+  await flushPromises()
+  expect(view.findAll('.directory-row')).toHaveLength(2)
+  await view.get('input[type=search]').setValue('reader')
+  await new Promise(resolve => setTimeout(resolve, 300)); await flushPromises()
+  expect(view.findAll('.directory-row')).toHaveLength(1)
+  expect(view.get('.directory-row').text()).toContain('已停用')
+  await view.findAll('select')[0].setValue('active')
+  await new Promise(resolve => setTimeout(resolve, 300)); await flushPromises()
+  expect(view.text()).toContain('没有匹配的账号')
+  await view.findAll('button').find(button => button.text().includes('创建普通用户'))!.trigger('click')
+  expect(view.find('input[type=password]').exists()).toBe(true)
+  await view.findAll('button').find(button => button.text() === '取消')!.trigger('click')
+  expect(view.find('input[type=password]').exists()).toBe(false)
+  view.unmount()
+})

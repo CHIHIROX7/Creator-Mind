@@ -30,8 +30,8 @@ from app.core.security import generate_token, token_digest, verify_password
 from app.db.base import Base
 from app.models import AuthSession, Conversation, User
 
-PASSWORD = "long-test-password-密碼"
-NEW_PASSWORD = "another-long-test-password"
+PASSWORD = "long-test-password-密碼1!"
+NEW_PASSWORD = "another-long-test-password1!"
 
 
 def _mock_db() -> MagicMock:

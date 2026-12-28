@@ -51,7 +51,7 @@ class PasswordIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     current_password: SecretStr = Field(min_length=1, max_length=128)
-    new_password: SecretStr = Field(min_length=15, max_length=128)
+    new_password: SecretStr = Field(min_length=1, max_length=128)
 
     @field_validator("new_password")
     @classmethod

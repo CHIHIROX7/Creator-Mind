@@ -14,7 +14,7 @@ describe('login form identity boundary', () => {
     auth = useAuthStore()
     auth.status = 'anonymous'
     vi.spyOn(auth, 'ensureCsrf').mockResolvedValue('csrf')
-    wrapper = mount(LoginView)
+    wrapper = mount(LoginView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
   })
   afterEach(() => { wrapper.unmount(); auth.$dispose(); vi.unstubAllGlobals() })
@@ -48,7 +48,7 @@ describe('login form identity boundary', () => {
   it('offers manual retry when anonymous CSRF preparation returns 503', async () => {
     wrapper.unmount()
     vi.mocked(auth.ensureCsrf).mockRejectedValueOnce(new ApiError('身份服务暂不可用', 503, 'AUTH_DEPENDENCY_UNAVAILABLE')).mockResolvedValue('csrf-fresh')
-    wrapper = mount(LoginView)
+    wrapper = mount(LoginView, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
     expect(auth.status).toBe('anonymous')
     expect(wrapper.text()).toContain('身份服务暂不可用')

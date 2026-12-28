@@ -305,7 +305,7 @@ async def test_account_lifecycle(resource_database, monkeypatch):
     admin, token = await seed_user(resource_database, "owner")
     async with resource_database() as db, db.begin():
         (await db.get(User, admin.id)).role = "admin"
-    data = {"username": "NewUser", "password": "test-only-valid-password"}
+    data = {"username": "NewUser", "password": "test-only-valid-password1!"}
     path = "/api/v1/admin/users"
     register = "/api/v1/auth/register"
     async with client_for(token) as root:
@@ -326,7 +326,7 @@ async def test_account_lifecycle(resource_database, monkeypatch):
             assert (await root.patch(url, json={"is_active": True})).status_code == 200
             assert (await user.get("/api/v1/auth/me")).status_code == 401
             assert (
-                await root.patch(url, json={"password": "another-long-password"})
+                await root.patch(url, json={"password": "another-long-password1!"})
             ).status_code == 200
 
 
@@ -432,3 +432,38 @@ async def test_cancel_only_owned_queued_attempt(resource_database, monkeypatch):
             await creation_jobs.execute_job(db, UUID(job_id), 1)
         generate.assert_not_awaited()
         assert (await client.get(path)).json()[0]["status"] == "cancelled"
+
+
+async def test_admin_audit_and_paginated_accounts(resource_database, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.services import auth_rate_limit
+
+    monkeypatch.setattr(auth_rate_limit, "check_login", AsyncMock())
+    monkeypatch.setattr(auth_rate_limit, "record_success", AsyncMock())
+    monkeypatch.setattr(auth_rate_limit, "record_failure", AsyncMock())
+    admin_user, admin_token = await seed_user(resource_database, "audit_admin")
+    _, ordinary_token = await seed_user(resource_database, "audit_reader")
+    async with resource_database() as db, db.begin():
+        (await db.get(User, admin_user.id)).role = "admin"
+    async with client_for(admin_token) as root, client_for(ordinary_token) as user:
+        assert (await user.get("/api/v1/admin/audit-events")).status_code == 403
+        assert (await user.get("/api/v1/admin/users-page")).status_code == 403
+        for i in range(11):
+            response = await root.post("/api/v1/admin/users", json={"username": f"member{i:02d}", "password": "Test123!"})
+            assert response.status_code == 201
+        first = (await root.get("/api/v1/admin/users-page?q=member&page=1")).json()
+        second = (await root.get("/api/v1/admin/users-page?q=member&page=2")).json()
+        assert first["total"] == 11 and len(first["items"]) == 10 and len(second["items"]) == 1
+        assert not {r["id"] for r in first["items"]} & {r["id"] for r in second["items"]}
+        target = first["items"][0]
+        assert (await root.patch("/api/v1/admin/users/" + target["id"], json={"is_active": False})).status_code == 200
+        events = (await root.get("/api/v1/admin/audit-events?category=admin")).json()
+        assert events["total"] == 12
+        assert any(e["action"] == "disable" and e["target"] == target["username"] for e in events["items"])
+        assert "Test123!" not in str(events)
+        async with client_for(generate_token()) as visitor:
+            assert (await visitor.post("/api/v1/auth/login", json={"username": target["username"], "password": "wrong"})).status_code == 401
+        logins = (await root.get("/api/v1/admin/audit-events?category=login")).json()
+        assert any(e["result"] == "failed" and e["actor"] == target["username"] for e in logins["items"])
+        assert "wrong" not in str(logins)

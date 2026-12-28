@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import PasswordStrength from '@/components/PasswordStrength.vue'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError, StaleRequestError } from '@/api/client'
 
@@ -22,7 +23,8 @@ async function submit() {
   error.value = ''
   if (Array.from(currentPassword.value).length > 128) { error.value = '当前密码不能超过 128 个字符。'; return }
   const length = Array.from(newPassword.value).length
-  if (length < 15 || length > 128) { error.value = '新密码须为 15–128 个字符，不会裁剪空格。'; return }
+  if (length > 128) { error.value = '新密码不能超过 128 个字符，不会裁剪空格。'; return }
+  if (!/[A-Za-z]/.test(newPassword.value) || !/[0-9]/.test(newPassword.value) || !/[^\p{L}\p{N}\s]/u.test(newPassword.value)) { error.value = '新密码须包含英文字母、数字和特殊字符。'; return }
   if (newPassword.value !== confirmation.value) { error.value = '两次新密码不一致。'; return }
   busy.value = true
   try {
@@ -57,10 +59,11 @@ onBeforeUnmount(() => { alive = false; unsubscribe(); clearPasswords(); if (time
       <label class="grid gap-2 text-sm text-ink-800">新密码
         <input v-model="newPassword" type="password" autocomplete="new-password" required :disabled="busy" class="rounded-xl border border-ink-200 px-3 py-3" />
       </label>
+      <PasswordStrength :password="newPassword" />
       <label class="grid gap-2 text-sm text-ink-800">确认新密码
         <input v-model="confirmation" type="password" autocomplete="new-password" required :disabled="busy" class="rounded-xl border border-ink-200 px-3 py-3" />
       </label>
-      <p class="text-xs leading-6 text-ink-500">新密码为 15–128 个字符，允许粘贴，空格不会裁剪。修改成功会使其他登录失效，当前浏览器保持登录。</p>
+      <p class="text-xs leading-6 text-ink-500">新密码须包含英文字母、数字和特殊字符，最多 128 个字符。允许粘贴，空格不会裁剪。修改成功会使其他登录失效，当前浏览器保持登录。</p>
       <button type="submit" class="btn-primary w-fit" :disabled="busy || waiting">{{ busy ? '正在修改…' : waiting ? '请等待后再试' : '修改密码' }}</button>
     </form>
   </section>

@@ -17,7 +17,7 @@ python -m app.cli.auth init-user --username creator_admin
 
 | 路由 | 约定 |
 | --- | --- |
-| POST /auth/register | username、password。3–32 位用户名，15–128 字符密码。重复返回 409，传入角色返回 422 |
+| POST /auth/register | username、password。3–32 位用户名，密码最多 128 字符，须含英文字母、数字和特殊字符。重复返回 409，传入角色返回 422 |
 | GET、POST /admin/users | 列表含角色、状态、创建时间。创建参数同注册 |
 | PATCH /admin/users/{id} | 仅普通账号，提交 is_active 或 password。停用、重置会撤销会话 |
 | POST /workflow/jobs | 传入原 /workflow/create 表单和 Idempotency-Key 请求头（UUID）。返回 202 和 id。相同用户和键复用任务，参数不同返回 409 |
@@ -35,3 +35,9 @@ python -m app.cli.auth init-user --username creator_admin
 3. 甲、乙在 /creation 各提交不同主题，离开再返回，展开“我的创作任务”。检查列表和正文归属，导入后手动保存。乙不能通过甲的任务 ID 获取结果。
 4. 在独立测试环境停止 Worker 后提交，确认排队。启动 Worker 后观察步骤。使用无效测试模型配置触发失败，恢复配置并重启 Worker 后点击重试。相同任务 ID 的次数递增，作品库不产生重复记录。
 5. 在 backend 配置独立 CREATORMIND_TEST_DATABASE_URL 后运行 python -m pytest tests/test_auth_resources.py -k "lifecycle or queue_failure"。在 frontend 运行 npm test 与 npm run build。
+
+## 管理员记录与账号分页
+
+管理员账号页提供按用户名、账号状态和角色筛选的服务端分页，每页 10 条。管理员可查看登录记录（登录成功及凭据错误）和管理员操作日志（创建、启用、停用普通账号及重置密码成功），日志从迁移后开始记录，不回填历史。记录保存账号名、操作、结果和时间，不包含密码、会话令牌或 IP 地址。无效请求、权限拒绝、限流与其他失败不计入管理员操作日志。旧 `/admin/users` 接口仍保留；分页与日志接口分别为 `/admin/users-page` 和 `/admin/audit-events`，仅管理员可访问。日志目前没有自动清理策略。
+
+升级前备份数据库，执行 `python -m alembic upgrade head` 以应用 `20270101_0012`，然后重启 API。
