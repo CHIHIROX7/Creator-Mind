@@ -5,6 +5,7 @@ from app.api.routes import (
     auth,
     chat,
     conversations,
+    diagrams,
     health,
     sources,
     workflow,
@@ -22,3 +23,4 @@ api_router.include_router(workflow.router)
 api_router.include_router(article.router)
 api_router.include_router(chat.router)
 api_router.include_router(works.router)
+api_router.include_router(diagrams.router)
