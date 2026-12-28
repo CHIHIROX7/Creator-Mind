@@ -13,7 +13,18 @@ export interface DiagramNode {
   time: string | null
   evidence_ids: string[]
   status: 'supported' | 'needs_review'
+  shape?: DiagramNodeShape
 }
+
+export type DiagramNodeShape = 'rounded' | 'pill' | 'diamond' | 'hexagon' | 'document'
+
+export const diagramNodeShapes: { value: DiagramNodeShape; label: string }[] = [
+  { value: 'rounded', label: '圆角框' },
+  { value: 'pill', label: '胶囊形' },
+  { value: 'diamond', label: '菱形' },
+  { value: 'hexagon', label: '六边形' },
+  { value: 'document', label: '文档形' },
+]
 
 export interface Diagram extends Omit<DiagramInput, 'focus'> {
   title: string

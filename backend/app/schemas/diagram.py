@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 Template = Literal["flowchart", "timeline"]
+NodeShape = Literal["rounded", "pill", "diamond", "hexagon", "document"]
 
 
 class DiagramRequest(BaseModel):
@@ -37,6 +38,7 @@ class Generated(BaseModel):
 class DiagramNode(NodeText):
     order: int
     status: Literal["supported", "needs_review"]
+    shape: NodeShape = "rounded"
 
 
 class Diagram(BaseModel):

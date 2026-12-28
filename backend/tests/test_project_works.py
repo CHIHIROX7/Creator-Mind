@@ -23,6 +23,7 @@ def diagram_data():
                 "time": None,
                 "status": "needs_review",
                 "evidence_ids": ["E1"],
+                "shape": "hexagon",
             }
         ],
         "evidence": [{"id": "E1", "excerpt": "准备材料", "location": "第1行"}],
@@ -82,6 +83,7 @@ async def test_project_roundtrip_and_move(resource_database, kind, data):
         assert restored["project_id"] == project["id"]
         if kind == "diagram":
             assert restored["data"]["nodes"][0]["evidence_ids"] == ["E1"]
+            assert restored["data"]["nodes"][0]["shape"] == "hexagon"
         if kind == "guide":
             assert restored["data"]["needs_review"] == [True]
             assert restored["data"]["cards"][0]["explanation"] == "修改后的解释"

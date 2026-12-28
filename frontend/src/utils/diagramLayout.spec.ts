@@ -14,7 +14,8 @@ it.each([false, true])('keeps long labels and source footnotes inside the canvas
   const draw = vi.fn()
   const noop = () => {}
   const ctx = { scale: noop, translate: noop, fillRect: noop, beginPath: noop, arc: noop,
-    roundRect: noop, fill: noop, fillText: draw, measureText: (s: string) => ({ width: s.length * 24 }) }
+    roundRect: noop, moveTo: noop, lineTo: noop, closePath: noop, stroke: noop,
+    fill: noop, fillText: draw, measureText: (s: string) => ({ width: s.length * 24 }) }
   const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement
   const data: Diagram = {
     title: '标题'.repeat(30), input_id: 'w', input_type: 'work', template: 'timeline',
@@ -28,6 +29,26 @@ it.each([false, true])('keeps long labels and source footnotes inside the canvas
   expect(draw.mock.calls.filter(([s]) => s === '待核对 E1')).toHaveLength(10)
   expect(draw.mock.calls.some(([s]) => s.startsWith('来源 ·'))).toBe(true)
   expect(draw.mock.calls.every(([, x, y]) => x >= 0 && y >= 0 && y < canvas.height)).toBe(true)
+})
+
+it('renders every node shape while keeping labels and evidence in the shared preview/export canvas', () => {
+  const lineTo = vi.fn()
+  const draw = vi.fn()
+  const noop = () => {}
+  const ctx = { scale: noop, translate: noop, fillRect: noop, beginPath: noop, arc: noop,
+    roundRect: noop, moveTo: noop, lineTo, closePath: noop, stroke: noop,
+    fill: noop, fillText: draw, measureText: (s: string) => ({ width: s.length * 12 }) }
+  const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement
+  const shapes = ['rounded', 'pill', 'diamond', 'hexagon', 'document'] as const
+  const data: Diagram = {
+    title: '节点形状', input_id: 'w', input_type: 'work', template: 'flowchart',
+    scope: '全部', evidence: [], source_title: '来源',
+    nodes: shapes.map((shape, i) => ({ order: i + 1, time: null, status: 'supported',
+      text: '节点内容', evidence_ids: ['E1'], shape })),
+  }
+  drawDiagram(canvas, data, false)
+  expect(lineTo).toHaveBeenCalled()
+  expect(draw.mock.calls.filter(([text]) => text === '节点内容')).toHaveLength(shapes.length)
 })
 
 it('downloads the rendered canvas as PNG', async () => {

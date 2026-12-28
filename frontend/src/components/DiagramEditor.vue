@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue'
 import type { Diagram, DiagramNode } from '@/api/diagrams'
+import { diagramNodeShapes } from '@/api/diagrams'
 
 const props = defineProps<{ diagram: Diagram }>()
 const root = ref<HTMLElement>()
@@ -81,6 +82,16 @@ function change(node: DiagramNode) {
         <button class="node-action text-brand-700 disabled:opacity-30" :aria-label="`下移节点 ${i + 1}`" :disabled="i === diagram.nodes.length - 1" @click="move(i, 1)">下移</button>
         <button class="node-action text-rose-700 disabled:opacity-30" :aria-label="`删除节点 ${i + 1}`" :disabled="diagram.nodes.length === 1" @click="move(i, 0)">删除</button>
       </div>
+      <div class="node-shape-picker" role="group" :aria-label="`节点 ${i + 1} 的形状`">
+        <span>节点形状</span>
+        <button v-for="shape in diagramNodeShapes" :key="shape.value" type="button"
+          class="shape-choice" :class="{ selected: (node.shape || 'rounded') === shape.value }"
+          :aria-pressed="(node.shape || 'rounded') === shape.value" :aria-label="shape.label"
+          :title="shape.label" @click="node.shape = shape.value">
+          <span class="shape-swatch" :class="`shape-${shape.value}`" aria-hidden="true"></span>
+          <span>{{ shape.label }}</span>
+        </button>
+      </div>
       <input v-if="diagram.template === 'timeline'" v-model="node.time" :aria-label="'节点时间 ' + (i + 1)"
         maxlength="24" class="w-full rounded-lg border p-2" placeholder="时间待核对" @input="change(node)" />
       <textarea v-model="node.text" :aria-label="'节点文字 ' + (i + 1)" rows="2" maxlength="80"
@@ -118,6 +129,18 @@ function change(node: DiagramNode) {
 .node-drag-handle svg { width:1rem; height:1.5rem; }
 .node-action { padding:0.3rem 0.5rem; border:1px solid #d8e4d0; border-radius:0.35rem; background:white; font-size:1rem; }
 .node-action:hover:not(:disabled) { background:#eaf3e0; }
+.node-shape-picker { display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; padding:0.7rem; border:1px solid #e1e8d9; border-radius:0.55rem; background:#f7f9f2; }
+.node-shape-picker > span { margin-right:0.2rem; color:#62785a; font-size:0.95rem; }
+.shape-choice { display:flex; align-items:center; gap:0.45rem; min-height:2.4rem; padding:0.35rem 0.55rem; border:1px solid transparent; border-radius:0.4rem; color:#42543a; font-size:0.95rem; transition:background 140ms ease,border-color 140ms ease,transform 140ms ease; }
+.shape-choice:hover { transform:translateY(-1px); background:#edf3e7; }
+.shape-choice.selected { border-color:#84a773; background:#e6f0df; color:#244b36; box-shadow:inset 0 0 0 1px #84a773; }
+.shape-choice:focus-visible { outline:2px solid #3f8061; outline-offset:2px; }
+.shape-swatch { display:block; width:1.65rem; height:1rem; border:2px solid #5c8062; background:#fff; }
+.shape-swatch.shape-rounded { border-radius:0.3rem; }
+.shape-swatch.shape-pill { border-radius:999px; }
+.shape-swatch.shape-diamond { width:0.85rem; height:0.85rem; margin:0 0.4rem; transform:rotate(45deg); border-radius:0.1rem; background:#edf4e7; }
+.shape-swatch.shape-hexagon { clip-path:polygon(18% 0,82% 0,100% 50%,82% 100%,18% 100%,0 50%); background:#f7f9f1; }
+.shape-swatch.shape-document { position:relative; clip-path:polygon(0 0,72% 0,100% 35%,100% 100%,0 100%); border-radius:0.1rem; background:linear-gradient(135deg,#fff 0 69%,#dce9d4 70%); }
 .drag-indicator { position:fixed; z-index:60; pointer-events:none; padding:0.65rem 1rem; border-radius:0.5rem; background:#2d5839; color:white; box-shadow:0 6px 24px #25442a35; font-size:1rem; }
 .node-sort-move { transition:transform 220ms ease; }
 @media(max-width:520px) { .diagram-node { padding-left:2.9rem; } .node-drag-handle { width:1.9rem; left:0.35rem; } }

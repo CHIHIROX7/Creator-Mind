@@ -9,7 +9,14 @@ import { authApi } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
 import DiagramsView from './DiagramsView.vue'
 
-vi.mock('@/api/diagrams', () => ({ generateDiagram: vi.fn() }))
+vi.mock('@/api/diagrams', () => ({
+  generateDiagram: vi.fn(),
+  diagramNodeShapes: [
+    { value: 'rounded', label: '圆角框' }, { value: 'pill', label: '胶囊形' },
+    { value: 'diamond', label: '菱形' }, { value: 'hexagon', label: '六边形' },
+    { value: 'document', label: '文档形' },
+  ],
+}))
 const data: Diagram = { title: '准备与检查', input_type: 'work', input_id: 'article', template: 'flowchart', source_title: '文章', scope: '全部', evidence: [], nodes: [{ order: 1, text: '准备', time: null, evidence_ids: [], status: 'needs_review' }] }
 const saved: Work = { id: 'saved', title: data.title, content: '准备', kind: 'diagram', data, project_id: 'project', created_at: '', updated_at: '' }
 let view: VueWrapper
@@ -92,6 +99,20 @@ it('reopens saved nodes without a model call, updates in place and only prompts 
   await navigation
   expect(worksApi.update).toHaveBeenCalledWith('saved', data.title, '准备新资料', expect.objectContaining({ project_id: 'project' }))
   expect(worksApi.create).not.toHaveBeenCalled()
+})
+
+it('lets each node choose a shape and saves that choice with the diagram', async () => {
+  await generate()
+  await view.get('button[aria-label="菱形"]').trigger('click')
+  expect(view.get('button[aria-label="菱形"]').attributes('aria-pressed')).toBe('true')
+  const navigation = router.push('/works')
+  await flushPromises()
+  await view.get('dialog form').trigger('submit')
+  await flushPromises()
+  await navigation
+  expect(worksApi.create).toHaveBeenCalledWith(data.title, '准备', expect.objectContaining({
+    data: expect.objectContaining({ nodes: [expect.objectContaining({ shape: 'diamond' })] }),
+  }))
 })
 
 it('offers the same save decision before logout and warns on browser unload', async () => {

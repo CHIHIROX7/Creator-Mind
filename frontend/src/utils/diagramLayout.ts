@@ -37,15 +37,18 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
   const start = 95 + title.length * 44
   let bottom = start
   const cards = data.nodes.map((n, i) => {
+    const shape = n.shape || 'rounded'
     const label = timeline ? n.time || '时间待核对' : '步骤 ' + String(i + 1).padStart(2, '0')
-    const head = lines(label, card - 44, 18, true)
+    const textWidth = shape === 'diamond' ? card * 0.52 : card - (shape === 'hexagon' ? 68 : 44)
+    const head = lines(label, textWidth, 18, true)
     const body = timeline && n.time && n.text.startsWith(n.time)
       ? n.text.slice(n.time.length).replace(/^[\s：:，,、—-]+/, '') || n.text
       : n.text
-    const text = lines(body || '未填写', card - 44, 20)
-    const note = lines([n.status === 'needs_review' ? '待核对' : '', ...n.evidence_ids].filter(Boolean).join('  '), card - 44, 15, true)
-    return { head, text, note, h: 66 + head.length * 25 + text.length * 30 + note.length * 22,
-      warn: n.status === 'needs_review' }
+    const text = lines(body || '未填写', textWidth, 20)
+    const note = lines([n.status === 'needs_review' ? '待核对' : '', ...n.evidence_ids].filter(Boolean).join('  '), textWidth, 15, true)
+    const contentHeight = head.length * 25 + text.length * 30 + note.length * 22 + 16
+    return { head, text, note, shape, h: shape === 'diamond' ? Math.max(180, contentHeight + 78) : Math.max(112, contentHeight + 48),
+      warn: n.status === 'needs_review', fill: shape === 'diamond' ? '#edf4e7' : shape === 'hexagon' ? '#f7f9f1' : '#fff' }
   })
   const rows = []
   for (let i = 0; i < cards.length; i += cols) {
@@ -69,6 +72,26 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
     ctx.fillStyle = color
     values.forEach((v, i) => ctx.fillText(v, x, y + i * step))
   }
+  const shapePath = (shape: string, x: number, y: number, w: number, h: number) => {
+    ctx.beginPath()
+    if (shape === 'rounded' || shape === 'pill') {
+      ctx.roundRect(x, y, w, h, shape === 'pill' ? Math.min(h / 2, w / 2) : 14)
+    } else {
+      const points = shape === 'diamond'
+        ? [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]
+        : shape === 'hexagon'
+          ? [[x + 28, y], [x + w - 28, y], [x + w, y + h / 2], [x + w - 28, y + h], [x + 28, y + h], [x, y + h / 2]]
+          : [[x, y], [x + w - 24, y], [x + w, y + 24], [x + w, y + h], [x, y + h]]
+      ctx.moveTo(points[0][0], points[0][1])
+      points.slice(1).forEach(([px, py]) => ctx.lineTo(px, py))
+      if (shape === 'document') {
+        ctx.moveTo(x + w - 24, y)
+        ctx.lineTo(x + w - 24, y + 24)
+        ctx.lineTo(x + w, y + 24)
+      }
+      ctx.closePath()
+    }
+  }
   write(['CREATOR MIND     /     ' + (timeline ? '时间线' : '流程图')], 48, 30, 15, 20, green, true)
   write(title, 48, 65, 32, 44, ink, true)
   for (const [r, row] of rows.entries()) {
@@ -76,15 +99,24 @@ export function drawDiagram(canvas: HTMLCanvasElement, data: Diagram, vertical: 
     row.group.forEach((c, i) => {
       const x = 48 + (reverse ? cols - i - 1 : i) * (card + gap)
       const y = row.y
-      ctx.beginPath()
-      ctx.roundRect(x, y, card, row.height, 14)
-      ctx.fillStyle = '#fff'
+      shapePath(c.shape, x, y, card, row.height)
+      ctx.fillStyle = c.fill
       ctx.fill()
+      ctx.strokeStyle = '#bfd0b1'
+      ctx.lineWidth = 2
+      ctx.stroke()
       ctx.fillStyle = timeline ? '#37877c' : ink
-      ctx.fillRect(x + 20, y, 40, 4)
-      write(c.head, x + 22, y + 20, 18, 25, green, true)
-      write(c.text, x + 22, y + 34 + c.head.length * 25, 20, 30, ink)
-      write(c.note, x + 22, y + row.height - 18 - c.note.length * 22, 15, 22, c.warn ? amber : green, true)
+      if (c.shape !== 'diamond') ctx.fillRect(x + 20, y + 2, 40, 4)
+      const textWidth = c.shape === 'diamond' ? card * 0.52 : card - (c.shape === 'hexagon' ? 68 : 44)
+      const textX = c.shape === 'diamond' ? x + (card - textWidth) / 2 : x + (c.shape === 'hexagon' ? 34 : 22)
+      const contentHeight = c.head.length * 25 + c.text.length * 30 + c.note.length * 22 + 16
+      const contentY = c.shape === 'diamond' ? y + (row.height - contentHeight) / 2 : y + 20
+      const alignment = c.shape === 'diamond' ? 'center' : 'left'
+      ctx.textAlign = alignment
+      write(c.head, textX, contentY, 18, 25, green, true)
+      write(c.text, textX, contentY + c.head.length * 25 + 8, 20, 30, ink)
+      write(c.note, textX, contentY + c.head.length * 25 + 8 + c.text.length * 30 + 8, 15, 22, c.warn ? amber : green, true)
+      ctx.textAlign = 'left'
       if (timeline) {
         ctx.beginPath()
         ctx.arc(x + 22, y, 7, 0, Math.PI * 2)
