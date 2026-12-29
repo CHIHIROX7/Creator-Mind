@@ -269,7 +269,9 @@ async def test_research_only_returns_selected_owned_evidence(resource_database):
                 )
             )
         await db.flush()
-        request = SearchRequest(query="青禾图书馆", mode="keyword", source_ids=[ids[0], ids[2]])
+        request = SearchRequest(
+            query="青禾图书馆", mode="keyword", source_ids=[ids[0], ids[2]], include_shared=False
+        )
         result = await research(db, owner.id, request)
         assert [row["source_id"] for row in result.sources] == [str(ids[0])]
         assert result.sources[0]["page_number"] == 3
@@ -292,6 +294,7 @@ async def test_research_only_returns_selected_owned_evidence(resource_database):
         assert (await client.post(path, json=stale)).status_code == 409
     async with client_for(other_token) as client:
         assert (await client.post(path, json=body)).status_code == 409
+
 
 async def test_account_lifecycle(resource_database, monkeypatch):
     from unittest.mock import AsyncMock
@@ -450,20 +453,67 @@ async def test_admin_audit_and_paginated_accounts(resource_database, monkeypatch
         assert (await user.get("/api/v1/admin/audit-events")).status_code == 403
         assert (await user.get("/api/v1/admin/users-page")).status_code == 403
         for i in range(11):
-            response = await root.post("/api/v1/admin/users", json={"username": f"member{i:02d}", "password": "Test123!"})
+            response = await root.post(
+                "/api/v1/admin/users", json={"username": f"member{i:02d}", "password": "Test123!"}
+            )
             assert response.status_code == 201
         first = (await root.get("/api/v1/admin/users-page?q=member&page=1")).json()
         second = (await root.get("/api/v1/admin/users-page?q=member&page=2")).json()
         assert first["total"] == 11 and len(first["items"]) == 10 and len(second["items"]) == 1
         assert not {r["id"] for r in first["items"]} & {r["id"] for r in second["items"]}
         target = first["items"][0]
-        assert (await root.patch("/api/v1/admin/users/" + target["id"], json={"is_active": False})).status_code == 200
+        assert (
+            await root.patch("/api/v1/admin/users/" + target["id"], json={"is_active": False})
+        ).status_code == 200
         events = (await root.get("/api/v1/admin/audit-events?category=admin")).json()
         assert events["total"] == 12
-        assert any(e["action"] == "disable" and e["target"] == target["username"] for e in events["items"])
+        assert any(
+            e["action"] == "disable" and e["target"] == target["username"] for e in events["items"]
+        )
         assert "Test123!" not in str(events)
         async with client_for(generate_token()) as visitor:
-            assert (await visitor.post("/api/v1/auth/login", json={"username": target["username"], "password": "wrong"})).status_code == 401
+            assert (
+                await visitor.post(
+                    "/api/v1/auth/login", json={"username": target["username"], "password": "wrong"}
+                )
+            ).status_code == 401
         logins = (await root.get("/api/v1/admin/audit-events?category=login")).json()
-        assert any(e["result"] == "failed" and e["actor"] == target["username"] for e in logins["items"])
+        assert any(
+            e["result"] == "failed" and e["actor"] == target["username"] for e in logins["items"]
+        )
         assert "wrong" not in str(logins)
+
+
+async def test_history_filters_owner_topic_status_and_window(resource_database):
+    from app.models import CreationJob
+
+    owner, token = await seed_user(resource_database, "reader")
+    other, _ = await seed_user(resource_database, "other")
+    async with resource_database() as db, db.begin():
+        for uid, topic, status in (
+            (owner.id, "50%增长", "queued"),
+            (owner.id, "50%增长", "running"),
+            (owner.id, "500增长", "queued"),
+            (owner.id, "50%增长", "completed"),
+            (other.id, "50%增长", "queued"),
+        ):
+            db.add(
+                CreationJob(
+                    user_id=uid,
+                    request_id=uuid4(),
+                    payload={"topic": topic},
+                    status=status,
+                    result={"draft": "正文"} if status == "completed" else None,
+                )
+            )
+    async with client_for(token) as client:
+        path = "/api/v1/workflow/jobs"
+        params = {"status": "active", "q": "50%"}
+        rows = (await client.get(path, params=params)).json()
+        assert len(rows) == 2
+        assert {r["status"] for r in rows} == {"queued", "running"}
+        params.update(limit=1, offset=1)
+        assert (await client.get(path, params=params)).json() == rows[1:]
+        done = (await client.get(path + "?status=completed")).json()
+        assert len(done) == 1 and done[0]["has_draft"] and "draft" not in done[0]
+        assert (await client.get(path + "?status=invalid")).status_code == 422

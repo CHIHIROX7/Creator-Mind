@@ -9,6 +9,9 @@ interface Account { id: string; username: string; is_active: boolean; role: stri
 const accounts = ref<Account[]>([])
 const username = ref('')
 const password = ref('')
+const reveal = ref(false)
+const directoryError = ref('')
+const searching = ref(false)
 const target = ref<Account>()
 const pending = ref(false)
 const message = ref('')
@@ -45,10 +48,17 @@ function changePage(delta: number) { page.value += delta; void perform(load) }
 let filterTimer: ReturnType<typeof setTimeout> | undefined
 watch([query, statusFilter, roleFilter], () => {
   if (!props.admin) return
+  accountSequence++
+  searching.value = true
   clearTimeout(filterTimer)
-  filterTimer = setTimeout(() => { page.value = 1; void load().catch(err => { error.value = err instanceof Error ? err.message : '账号读取失败' }) }, 250)
+  filterTimer = setTimeout(() => { page.value = 1; void load() }, 250)
 })
+function resetFilters() {
+  query.value = ''
+  statusFilter.value = roleFilter.value = 'all'
+}
 async function openForm(row?: Account) {
+  reveal.value = false
   target.value = row
   username.value = ''
   password.value = ''
@@ -69,11 +79,24 @@ async function perform(action: () => Promise<void>) {
   catch (e) { error.value = e instanceof Error ? e.message : '服务暂时不可用，请稍后再试' }
   finally { pending.value = false }
 }
-async function load() {
+async function load(): Promise<void> {
   const sequence = ++accountSequence
+  searching.value = true
+  directoryError.value = ''
   const params = new URLSearchParams({ page: String(page.value), q: query.value.trim(), status: statusFilter.value, role: roleFilter.value })
-  const data = await request<{ items: Account[]; total: number; counts: { all: number; active: number; admin: number } }>(`/admin/users-page?${params}`, {}, { private: true })
-  if (sequence === accountSequence) { accounts.value = data.items; total.value = data.total; counts.value = data.counts }
+  try {
+    const data = await request<{ items: Account[]; total: number; counts: typeof counts.value }>(`/admin/users-page?${params}`, {}, { private: true })
+    if (sequence !== accountSequence) return
+    const last = Math.max(1, Math.ceil(data.total / 10))
+    if (page.value > last) { page.value = last; return load() }
+    accounts.value = data.items
+    total.value = data.total
+    counts.value = data.counts
+  } catch (err) {
+    if (sequence === accountSequence) directoryError.value = err instanceof Error ? err.message : '账号读取失败'
+  } finally {
+    if (sequence === accountSequence) searching.value = false
+  }
 }
 onMounted(() => { if (props.admin) { void perform(load); void loadAudit() } })
 
@@ -135,10 +158,14 @@ function toggle(row: Account) {
                  class="mt-2 block w-full rounded-xl border border-ink-200 px-3 py-3" :disabled="pending" />
           <span class="text-xs text-ink-500">3–32 位字母、数字、_ 或 -，以字母或数字开头，不区分大小写。</span>
         </label>
-        <label class="block text-sm">新密码
-          <input v-model="password" required type="password" maxlength="128"
-                 autocomplete="new-password" class="mt-2 block w-full rounded-xl border border-ink-200 px-3 py-3" :disabled="pending" />
-        </label>
+        <div class="text-sm">
+          <label for="account-password">新密码</label>
+          <div class="password-wrap">
+            <input id="account-password" v-model="password" required :type="reveal ? 'text' : 'password'" maxlength="128"
+                   autocomplete="new-password" class="block w-full rounded-xl border border-ink-200 py-3 pl-3 pr-20" :disabled="pending" />
+            <button type="button" :aria-pressed="reveal" aria-controls="account-password" @click="reveal = !reveal">{{ reveal ? '隐藏' : '显示' }}密码</button>
+          </div>
+        </div>
         <PasswordStrength :password="password" />
         <button type="submit" :class="['btn-primary', !admin && 'w-full']" :disabled="pending">{{ pending ? '正在提交…' : target ? '确认重置' : admin ? '创建普通用户' : '创建账号 →' }}</button>
         <button v-if="admin" type="button" class="btn-secondary ml-3" :disabled="pending" @click="closeForm">取消</button>
@@ -154,7 +181,9 @@ function toggle(row: Account) {
         <label>账号状态<select v-model="statusFilter"><option value="all">全部状态</option><option value="active">已启用</option><option value="inactive">已停用</option></select></label>
         <label>账号角色<select v-model="roleFilter"><option value="all">全部角色</option><option value="admin">管理员</option><option value="user">普通用户</option></select></label>
       </div>
-      <div v-if="!accounts.length && pending" class="directory-empty" role="status">正在读取账号…</div>
+      <button v-if="query || statusFilter !== 'all' || roleFilter !== 'all'" class="reset-filter" @click="resetFilters">清除筛选</button>
+      <p v-if="directoryError" class="admin-error" role="alert">{{ directoryError }}</p>
+      <div v-else-if="searching" class="directory-empty" role="status">正在读取账号…</div>
       <div v-else-if="!accounts.length" class="directory-empty">没有匹配的账号，试试其他筛选条件。 </div>
       <div v-else class="directory-list">
         <article v-for="row in accounts" :key="row.id" class="directory-row">
@@ -189,4 +218,21 @@ function toggle(row: Account) {
 .directory-list { border-top:1px solid #e5ebe1; }.directory-row { display:flex; align-items:center; gap:1rem; padding:1rem .2rem; border-bottom:1px solid #edf1e9; }.account-avatar { display:grid; place-items:center; width:2.8rem; height:2.8rem; flex:none; border-radius:.7rem; background:#eaf2e6; color:#4c7454; font-family:Georgia,serif; font-size:1.25rem; }.account-details { min-width:0; flex:1; }.account-title { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }.account-title strong { overflow-wrap:anywhere; color:#263e31; }.account-details p { color:#95a18f; font-size:.78rem; margin-top:.25rem; }.role-badge,.status-badge { border-radius:2rem; padding:.15rem .55rem; font-size:.7rem; white-space:nowrap; }.role-badge { color:#667866; background:#f0f3ed; }.role-badge.is-admin { color:#806e46; background:#f5f0df; }.status-badge { color:#3d7652; background:#ebf5e9; }.status-badge.inactive { color:#8b9189; background:#f0f1ef; }.account-actions { display:flex; flex-wrap:wrap; gap:.5rem; }.account-actions button { font-size:.8rem; }.admin-label { font-size:.8rem; color:#a0aa9b; }.directory-empty { padding:2.5rem 1rem; text-align:center; color:#8c9b88; }.directory-footnote { margin-top:1.2rem; color:#8c9a86; font-size:.78rem; }
 .pagination { display:flex; align-items:center; justify-content:flex-end; gap:.7rem; margin-top:1rem; color:#73836e; font-size:.8rem; }.pagination button:disabled { opacity:.45; }.audit-tabs { display:flex; gap:1rem; border-bottom:1px solid #e5ebe1; margin-top:1.2rem; }.audit-tabs button { padding:.65rem .2rem; color:#82917e; border-bottom:2px solid transparent; }.audit-tabs button[aria-pressed=true] { color:#28573e; border-color:#709775; }.audit-row { display:flex; justify-content:space-between; gap:1rem; border-bottom:1px solid #edf1e9; padding:1rem .2rem; font-size:.85rem; }.audit-row p,.audit-row time { color:#8c9a86; font-size:.8rem; }.audit-result { margin-left:.6rem; color:#3d7652; }.audit-result.failed { color:#a43d3d; }
 @media(max-width:700px) { .admin-hero { align-items:start; flex-direction:column; padding:1.3rem; }.admin-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }.admin-stats div:nth-child(3) { border-left:0; }.admin-stats div:nth-child(n+3) { border-top:1px solid #e5ebe1; }.directory-filters { grid-template-columns:1fr 1fr; }.directory-filters label:first-child { grid-column:1 / -1; }.directory-row { flex-wrap:wrap; }.account-actions { width:100%; padding-left:3.8rem; }.admin-directory { padding:1rem; } }
+</style>
+
+<style scoped>
+.password-wrap { margin-top:.5rem; position:relative; }
+.password-wrap button { position:absolute; inset:0 .5rem 0 auto; color:#20563d; font-size:.85rem; }
+.reset-filter { color:#20563d; font-weight:600; font-size:.9rem; padding:.6rem 0; }
+.audit-row > div, .directory-heading > div { min-width:0; overflow-wrap:anywhere; }
+.audit-row time { flex:none; }
+.account-details p,.audit-row p,.audit-row time,.directory-footnote { color:#586d60; }
+@media(max-width:580px) {
+  .directory-heading,.pagination,.audit-tabs { flex-wrap:wrap; }
+  .audit-row { flex-direction:column; gap:.25rem; }
+  .account-actions { padding-left:0; }
+  .directory-filters select,.directory-filters input,.directory-filters label { min-width:0; width:100%; }
+  .pagination { justify-content:center; gap:.35rem; }
+  .pagination button { padding-inline:.5rem; }
+}
 </style>

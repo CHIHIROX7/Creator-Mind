@@ -174,7 +174,10 @@ async def test_authenticated_creation_enforces_source_scope_and_csrf(
         source_id = str(source.id)
     monkeypatch.setattr(writer, "generate_text", lambda *_: "无资料草稿。")
     async with client_for(token) as browser:
-        payload = {"topic": "青禾图书馆", "use_sources": True, "source_ids": [source_id]}
+        payload = {
+            "topic": "青禾图书馆", "use_sources": True, "source_ids": [source_id],
+            "include_shared": False,
+        }
         rejected = await browser.post(
             "/api/v1/workflow/create", json=payload, headers={"X-CSRF-Token": "invalid"}
         )

@@ -1,7 +1,7 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Query
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from starlette.concurrency import run_in_threadpool
@@ -16,9 +16,9 @@ from app.workers.tasks import create_article
 router = APIRouter(prefix="/workflow/jobs", tags=["creation jobs"])
 
 
-def output(job: Job, detail: bool = True) -> dict:
+def output(job: Job) -> dict:
     return {
-        **((job.result or {}) if detail else {}),
+        **(job.result or {}),
         "id": job.id,
         "has_draft": bool((job.result or {}).get("draft")),
         "topic": job.payload["topic"],
@@ -81,17 +81,38 @@ async def submit(
 
 
 @router.get("")
-async def history(identity: CurrentIdentity, db: DbSession, offset: int = 0) -> list[dict]:
+async def history(
+    identity: CurrentIdentity,
+    db: DbSession,
+    offset: int = 0,
+    limit: Annotated[int, Query(ge=1, le=21)] = 20,
+    q: Annotated[str, Query(max_length=100)] = "",
+    status: Literal["all", "active", "completed", "failed", "cancelled"] = "all",
+) -> list[dict]:
     uid = identity.user.id
     await expire_jobs(db, uid)
-    rows = await db.scalars(
-        select(Job)
-        .where(Job.user_id == uid)
-        .order_by(Job.created_at.desc(), Job.id)
-        .offset(max(0, offset))
-        .limit(20)
+    # Poll only summary fields. Drafts and evidence can be much larger than the list.
+    topic = Job.payload["topic"].astext
+    query = select(
+        Job.id,
+        topic.label("topic"),
+        Job.created_at,
+        Job.attempt,
+        Job.status,
+        Job.current_step,
+        Job.error_message,
+        Job.result["draft"].astext.is_not(None).label("has_draft"),
+    ).where(Job.user_id == uid)
+    if q.strip():
+        query = query.where(topic.icontains(q.strip(), autoescape=True))
+    if status == "active":
+        query = query.where(Job.status.in_(["queued", "running"]))
+    elif status != "all":
+        query = query.where(Job.status == status)
+    rows = await db.execute(
+        query.order_by(Job.created_at.desc(), Job.id).offset(max(0, offset)).limit(limit)
     )
-    result = [output(row, False) for row in rows]
+    result = [dict(row) for row in rows.mappings()]
     await db.commit()
     return result
 

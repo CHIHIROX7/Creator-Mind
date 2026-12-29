@@ -19,8 +19,8 @@ from app.models import AuthSession, User
 from app.services import auth as service
 from app.services import auth_rate_limit as limiter
 
-PASSWORD = "authentication-test-password"
-NEW_PASSWORD = "replacement-password-for-test"
+PASSWORD = "authentication-test-password-1"
+NEW_PASSWORD = "replacement-password-for-test-2"
 ORIGIN = "http://localhost:5173"
 
 
@@ -99,7 +99,7 @@ async def test_login_current_logout_and_password_rotation(
         assert (await a.get("/api/v1/auth/me")).status_code == 200
         assert (await b.get("/api/v1/auth/me")).status_code == 401
         async with sessions() as db:
-            await reset_password(db, "alice", "admin-reset-test-password")
+            await reset_password(db, "alice", "admin-reset-test-password-3")
         assert (await a.get("/api/v1/auth/me")).status_code == 401
 
 
