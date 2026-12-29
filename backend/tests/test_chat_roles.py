@@ -103,6 +103,7 @@ async def test_writer_preferences_and_trace(monkeypatch):
 
 @pytest.mark.anyio
 async def test_hybrid_chat_passes_local_and_web_evidence_to_model(monkeypatch):
+    monkeypatch.setattr(chat, 'plan_search_queries', lambda *_: ['来源'])
     from datetime import UTC, datetime
     from app.schemas.web_search import WebEvidence
     monkeypatch.setattr(chat, 'research_tools', lambda *a, **k: {'search_materials': lambda *a: {'status': 'ok', 'sources': [{'title': '个人与共享检索', 'excerpt': '素材原文', 'evidence_id': 'E1'}]}})
@@ -120,6 +121,7 @@ async def test_hybrid_chat_passes_local_and_web_evidence_to_model(monkeypatch):
 
 @pytest.mark.anyio
 async def test_web_failure_preserves_local_results_and_shows_warning(monkeypatch):
+    monkeypatch.setattr(chat, 'plan_search_queries', lambda *_: ['来源'])
     monkeypatch.setattr(chat, 'research_tools', lambda *a, **k: {'search_materials': lambda *a: {'status': 'ok', 'sources': [{'title': '本地资料', 'excerpt': '原文', 'evidence_id': 'E1'}]}})
     def fail(query):
         raise RuntimeError('unavailable')
@@ -129,4 +131,4 @@ async def test_web_failure_preserves_local_results_and_shows_warning(monkeypatch
     state = await chat.run_chat(EmptyDatabase(), uuid4(), uuid4(), body, '', [])
     assert state['status'] == 'completed'
     assert len(state['result']['sources']) == 1
-    assert '联网搜索暂不可用' in state['retrieval_warnings'][0]
+    assert any('检索失败' in warning for warning in state['retrieval_warnings'])

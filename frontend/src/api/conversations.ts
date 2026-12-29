@@ -41,6 +41,7 @@ export interface ChatEvidence {
 }
 type VerificationStatus = 'verified' | 'partial' | 'not_verified'
 export interface ChatWorkflow {
+  search_queries?: string[]
   retrieval_warnings?: string[]
   use_web?: boolean
   agent_role?: AgentRole

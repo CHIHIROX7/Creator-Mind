@@ -8,6 +8,7 @@ import AgentIcon from '@/components/AgentIcon.vue'
 import ResearchResults from '@/components/ResearchResults.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
 import SharedMaterialPicker from '@/components/SharedMaterialPicker.vue'
+import MarkdownMessage from '@/components/MarkdownMessage.vue'
 import { conversationsApi, type Conversation, type Message, type ChatRequest, type AgentRole } from '@/api/conversations'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
@@ -655,13 +656,15 @@ onMounted(async () => {
                   <span class="speaker-avatar" aria-hidden="true"><span v-if="message.role === 'user'">我</span><AgentIcon v-else :role="message.workflow_result?.agent_role || 'auto'" class="h-5 w-5" /></span>{{ roleName(message) }}
                 </p>
 
-                <p class="message-prose whitespace-pre-wrap break-words text-sm">
+                <MarkdownMessage v-if="message.role === 'assistant'" class="message-prose" :content="message.content" />
+                <p v-else class="message-prose whitespace-pre-wrap break-words text-sm">
                   {{ message.content }}
                 </p>
 
                 <div v-if="messageSources(message).length" class="mt-3 flex flex-wrap gap-2"><button v-for="id in messageSources(message)" :key="id" type="button" class="rounded border border-brand-200 bg-white px-3 py-2 text-sm text-brand-800" @click="previewSource(id)">参考文件 · {{ sourceName(id) }}</button></div>
                 <template v-if="message.role === 'assistant'">
                   <p v-for="warning in message.workflow_result?.retrieval_warnings || []" :key="warning" role="status" class="my-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{{ warning }}</p>
+                  <details v-if="message.workflow_result?.search_queries?.length" class="agent-record"><summary>本轮检索词与来源范围</summary><p class="mt-2 text-base">{{ message.workflow_result.use_web ? '已尝试素材库与联网联合检索' : '素材库检索' }}，仅使用本轮取得的资料作为依据。</p><ul class="mt-2 list-disc pl-5"><li v-for="query in message.workflow_result.search_queries" :key="query">{{ query }}</li></ul></details>
                   <details v-if="message.workflow_result?.activity?.length" class="agent-record">
                     <summary>本轮协作记录（{{ message.workflow_result.activity.length }} 项）</summary>
                     <ol><li v-for="(step, index) in message.workflow_result.activity" :key="index"><span>{{ toolLabels[step.tool] || step.tool }}</span> · {{ step.status === 'completed' ? '已完成' : step.status === 'failed' ? '未完成' : '未确认' }}</li></ol>
