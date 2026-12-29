@@ -1,20 +1,41 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Template = Literal["flowchart", "timeline", "outline"]
 FontFamily = Literal["Microsoft YaHei", "SimSun", "KaiTi", "SimHei", "Arial", "Georgia"]
 NodeShape = Literal["rounded", "pill", "diamond", "hexagon", "document"]
 
 
-class DiagramRequest(BaseModel):
+class DiagramInputRef(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    input_type: Literal["work", "source"]
-    input_id: UUID
+    input_type: Literal["work", "source", "shared"]
+    input_id: UUID | str
+    @model_validator(mode="after")
+    def validate_input_id(self):
+        if self.input_type != "shared":
+            self.input_id = UUID(str(self.input_id))
+        else:
+            from app.services.shared_materials import shared_materials
+            if str(self.input_id) not in {item['id'] for item in shared_materials()}:
+                raise ValueError("共享素材不存在")
+        return self
+
+
+class DiagramRequest(DiagramInputRef):
     template: Literal["auto", "flowchart", "timeline", "outline"]
     focus: str = Field(default="", max_length=200)
     shared_categories: list[str] | None = Field(default=None, max_length=13)
+    additional_inputs: list[DiagramInputRef] = Field(default_factory=list, max_length=7)
+
+    @model_validator(mode="after")
+    def unique_inputs(self):
+        keys = [(self.input_type, str(self.input_id)), *[(item.input_type, str(item.input_id)) for item in self.additional_inputs]]
+        if len(keys) != len(set(keys)):
+            raise ValueError("联合分析的素材不能重复")
+        return self
+
 
 
 class Evidence(BaseModel):
@@ -91,13 +112,14 @@ class DiagramAppearance(BaseModel):
 
 
 class Diagram(BaseModel):
+    additional_inputs: list[DiagramInputRef] = Field(default_factory=list, max_length=7)
     appearance: DiagramAppearance = Field(default_factory=DiagramAppearance)
     connections: list[DiagramConnection] = Field(default_factory=list, max_length=9)
     orientation: Literal["horizontal", "vertical"] = "horizontal"
     title: str
     template: Template
-    input_type: Literal["work", "source"]
-    input_id: UUID
+    input_type: Literal["work", "source", "shared"]
+    input_id: UUID | str
     source_title: str
     scope: str
     nodes: list[DiagramNode]

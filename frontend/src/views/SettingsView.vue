@@ -36,7 +36,7 @@ function cancelClose() { closing.value = false; password.value = ''; confirmatio
 
 <template>
   <div class="settings-room">
-    <header class="settings-heading"><div><h2>把工作台设成你的样子。</h2></div><AppIcon name="settings" class="settings-symbol" /></header>
+    <header class="settings-heading"><div><h2 class="page-main-title">把工作台设成你的样子。</h2></div><AppIcon name="settings" class="settings-symbol" /></header>
     <p v-if="error" role="alert" class="rounded-xl bg-rose-50 p-4 text-rose-700">{{ error }}</p>
     <p v-if="message" role="status" class="rounded-xl bg-brand-50 p-4 text-brand-800">{{ message }}</p>
     <div class="settings-grid">

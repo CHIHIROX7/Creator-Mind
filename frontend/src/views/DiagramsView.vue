@@ -13,11 +13,17 @@ import DraftStatus from '@/components/DraftStatus.vue'
 import { useLocalRecovery } from '@/composables/useLocalRecovery'
 import { rememberEditing } from '@/utils/editingHistory'
 import SaveWorkDialog from '@/components/SaveWorkDialog.vue'
-import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
+import SharedMaterialPicker from '@/components/SharedMaterialPicker.vue'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 
 const route = useRoute()
 const kind = ref<DiagramInput['input_type']>('work')
+const jointIds = ref<string[]>([])
+function selectMaterials(ids: string[]) {
+ jointIds.value = ids
+ selected.value = ids[0] ?? ''
+ kind.value = sources.value.some(item => item.id === selected.value) ? 'source' : 'shared'
+}
 const template = ref<DiagramInput['template']>('auto')
 const focus = ref('')
 const sharedCategory = ref('')
@@ -49,7 +55,7 @@ function saved(result: Work) {
 const source = computed(() => sources.value.find(s => s.id === selected.value))
 const work = computed(() => works.value.find(w => w.id === selected.value))
 const ready = (s: Source) => s.status === 'ready' && s.kind === 'fact'
-const canSubmit = computed(() => kind.value === 'work' ? !!work.value : source.value && ready(source.value))
+const canSubmit = computed(() => kind.value === 'shared' ? !!selected.value : kind.value === 'work' ? !!work.value : source.value && ready(source.value))
 const status = { pending: '等待索引', processing: '索引中', failed: '索引失败', deleting: '删除中', deleted: '已删除', ready: '已索引' }
 let loadId = 0
 let generationId = 0
@@ -58,7 +64,7 @@ function cancelGeneration() {
   controller?.abort()
   pending.value = false
 }
-watch([kind, selected], cancelGeneration, { flush: 'sync' })
+watch([kind, selected, jointIds], cancelGeneration, { flush: 'sync' })
 let controller: AbortController | undefined
 
 function reset() {
@@ -96,7 +102,7 @@ async function load(type: DiagramInput['input_type'], id = '') {
   original.value = undefined
   kind.value = type
   loading.value = true
-  selected.value = error.value = ''
+  selected.value = error.value = ''; jointIds.value = []
   try {
     if (type === 'work') {
       const rows = await worksApi.list()
@@ -108,7 +114,7 @@ async function load(type: DiagramInput['input_type'], id = '') {
         rows.unshift(older)
       }
       works.value = rows
-    } else {
+    } else if (type === 'source') {
       const rows: Source[] = []
       for (;;) {
         const page = await api.listSources(50, rows.length)
@@ -119,6 +125,7 @@ async function load(type: DiagramInput['input_type'], id = '') {
       sources.value = rows
     }
     selected.value = id
+    jointIds.value = type === 'work' || !id ? [] : [id]
     if (id && !canSubmit.value) error.value = '预选内容不可用，请重新选择'
   } catch (e) {
     if (version === loadId) error.value = e instanceof ApiError ? e.message : '来源加载失败，请刷新重试'
@@ -162,6 +169,7 @@ async function submit() {
   const version = ++generationId
   try {
     const result = await generateDiagram({
+      additional_inputs: kind.value === 'work' ? [] : jointIds.value.slice(1).map(id => ({ input_type: sources.value.some(item => item.id === id) ? 'source' as const : 'shared' as const, input_id: id })),
       input_type: kind.value, input_id: selected.value, template: template.value, focus: focus.value.trim(),
       shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
     }, requestController.signal)
@@ -184,7 +192,7 @@ async function submit() {
   <div class="space-y-5">
     <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
     <header class="diagram-heading">
-      <h2 class="text-2xl font-semibold">知识图解</h2>
+      <h2 class="page-main-title">知识图解</h2>
       <p class="panel-caption">从一份内容提取步骤或事件，保存到创作项目，或导出图片。</p>
       <div v-if="diagram" class="mt-4 flex flex-wrap items-center gap-3"><button type="button" class="btn-primary" @click="saveOpen = true">{{ savedWorkId ? '保存修改' : '保存到作品' }}</button><span role="status" class="text-brand-700">{{ dirty ? '有未保存的图解' : saveMessage || '已保存' }}</span></div>
     </header>
@@ -195,11 +203,9 @@ async function submit() {
             <h3 class="panel-heading">选择来源</h3>
             <button type="button" class="text-brand-700" @click="load(kind, selected)">刷新</button>
           </div>
-          <div class="diagram-source-tabs flex gap-4">
-            <label><input type="radio" name="kind" :checked="kind === 'work'" @change="load('work')" /> 作品库</label>
-            <label><input type="radio" name="kind" :checked="kind === 'source'" @change="load('source')" /> 素材库</label>
-          </div>
-          <select v-model="selected" aria-label="输入来源" class="w-full rounded-lg border bg-white p-2"
+          <div class="diagram-source-tabs flex gap-4"><label><input type="radio" name="kind" :checked="kind === 'work'" @change="load('work')" /> 作品库</label><label><input type="radio" name="kind" :checked="kind !== 'work'" @change="load('source')" /> 素材库</label></div>
+          <SharedMaterialPicker v-if="kind !== 'work'" :personal="sources" :model-value="jointIds" :max-selection="8" :disabled="pending" @update:model-value="selectMaterials" />
+          <select v-else v-model="selected" aria-label="输入来源" class="w-full rounded-lg border bg-white p-2"
             :disabled="loading" @change="error = ''">
             <option value="">{{ loading ? '加载中…' : '请选择一份内容' }}</option>
             <template v-if="kind === 'work'">
@@ -211,19 +217,19 @@ async function submit() {
               </option>
             </template>
           </select>
-          <div v-if="!loading && !(kind === 'work' ? works : sources).length" class="diagram-source-empty"><p>暂无内容，请先保存作品或上传素材。</p><RouterLink :to="{ name: kind === 'work' ? 'creation' : 'library' }">{{ kind === 'work' ? '去写一篇文章' : '去添加素材' }} →</RouterLink></div>
+          <div v-if="kind === 'work' && !loading && !(kind === 'work' ? works : sources).length" class="diagram-source-empty"><p>暂无内容，请先保存作品或上传素材。</p><RouterLink :to="{ name: kind === 'work' ? 'creation' : 'library' }">{{ kind === 'work' ? '去写一篇文章' : '去添加素材' }} →</RouterLink></div>
           <button v-if="source" type="button" class="text-brand-700" @click="original = source">查看原始素材</button>
           <div class="diagram-template-options flex gap-2">
             <button v-for="t in (['auto', 'flowchart', 'timeline', 'outline'] as const)" :key="t" type="button"
               class="flex-1" :class="template === t ? 'btn-primary' : 'btn-secondary'"
               :aria-pressed="template === t" :aria-label="({ auto: '自动判断', flowchart: '流程图', timeline: '时间线', outline: '内容脉络' }[t])" @click="template = t"><AppIcon v-if="t === 'flowchart'" name="diagram" class="h-6 w-6" /><svg v-else aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="h-6 w-6"><path d="M4 12h16M6 7v10M12 5v14M18 7v10" /></svg><strong>{{ ({ auto: '自动判断', flowchart: '流程图', timeline: '时间线', outline: '内容脉络' }[t]) }}</strong><span>{{ ({ auto: '由模型选择合适结构', flowchart: '梳理步骤与先后关系', timeline: '按事件的时间排列', outline: '提炼观点与知识要点' }[t]) }}</span></button>
           </div>
-          <SharedCategorySelect v-model="sharedCategory" :disabled="pending" />
+
           <label class="block">重点说明（可选）
             <textarea v-model="focus" class="mt-2 w-full rounded-lg border p-2" rows="3" maxlength="200" placeholder="例如：只关注项目里程碑" />
           </label>
           <p v-if="canSubmit" class="break-words rounded-lg bg-brand-50 p-3 leading-6 text-brand-800">
-            {{ work?.title || source?.title }} · {{ source && focus.trim().length >= 2 ? '优先取前 10 条关键词命中，无匹配按原文顺序' : '按原文顺序' }}。最多发送 100 段、12,000 字符及重点说明至模型。
+            {{ kind !== 'work' && jointIds.length > 1 ? `联合分析 ${jointIds.length} 份素材` : kind === 'shared' ? '已选择共享素材' : work?.title || source?.title }} · {{ source && focus.trim().length >= 2 ? '优先取前 10 条关键词命中，无匹配按原文顺序' : '按原文顺序' }}。最多发送 100 段、12,000 字符及重点说明至模型。
           </p>
           <button class="btn-primary w-full" :disabled="!canSubmit || loading || pending">{{ pending ? '生成中…' : '生成图解' }}</button>
           <p v-if="error" role="alert" class="text-rose-700">{{ error }}</p>

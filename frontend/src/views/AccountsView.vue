@@ -115,7 +115,7 @@ function toggle(row: Account) {
   <AuthShell mode="register" :plain="admin">
     <div :class="admin ? 'space-y-5' : 'space-y-4'">
     <header v-if="admin" class="admin-hero">
-      <div><h1>账号管理</h1><p>管理成员账号与访问状态。</p></div>
+      <div><h1 class="page-main-title">账号管理</h1><p>管理成员账号与访问状态。</p></div>
       <button type="button" class="btn-primary" :disabled="pending" @click="openForm()">＋ 创建普通用户</button>
     </header>
     <div v-if="admin" class="admin-stats" aria-label="账号概览">

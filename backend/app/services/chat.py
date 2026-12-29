@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from functools import partial
 from typing import Any
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from anyio import from_thread, to_thread
 from sqlalchemy import select
@@ -25,6 +25,7 @@ from app.models import Message
 from app.retrieval.service import resolve_citation
 from app.schemas.conversation import ChatRequest
 from app.services.llm import generate_text
+from app.services.web_search import search_web
 
 
 async def run_chat(
@@ -118,7 +119,7 @@ async def run_chat(
     chat_sources: list[dict] = []
 
     def respond(args: dict, trusted: Mapping[str, Any]) -> dict:
-        if body.use_sources or body.include_shared:
+        if body.use_sources or body.include_shared or body.use_web:
             found = invoke_tool(
                 tools,
                 "search_materials",
@@ -152,11 +153,18 @@ async def run_chat(
         sources = (previous_draft.workflow_result or {}).get("retrieved_sources", [])
         # Preserve numbering. If any cited source is gone or outside the current scope,
         # no evidence is reused, so the workflow returns not_verified.
-        if not body.use_sources:
-            return {"status": "no_results", "sources": []}
+        from app.retrieval.service import _shared_source_id
+        from app.services.shared_materials import shared_materials
+        shared_items = {_shared_source_id(item['id']): item for item in shared_materials()}
         for source in sources:
             sid = UUID(source["source_id"])
-            if body.source_ids is not None and sid not in body.source_ids:
+            item = shared_items.get(sid)
+            if item is not None:
+                if (not body.include_shared
+                    or (body.shared_material_ids is not None and item['id'] not in body.shared_material_ids)
+                    or (body.shared_categories is not None and item['category'] not in body.shared_categories)):
+                    return {"status": "no_results", "sources": []}
+            elif not body.use_sources or (body.source_ids is not None and sid not in body.source_ids):
                 return {"status": "no_results", "sources": []}
             citation = await resolve_citation(db, user_id, sid, UUID(source["chunk_id"]))
             if (
@@ -176,10 +184,13 @@ async def run_chat(
             mode=body.search_mode,
             shared_categories=body.shared_categories,
             include_shared=body.include_shared,
+            shared_material_ids=body.shared_material_ids,
         )
     )
     search = tools["search_materials"]
     revising = False
+    retrieval_warnings: list[str] = []
+    web_cache: dict[str, list] = {}
 
     def classifier(text: str, history: str | None) -> IntentResult:
         nonlocal revising
@@ -190,7 +201,37 @@ async def run_chat(
     def scoped_search(args: dict, trusted: Mapping[str, Any]) -> dict:
         if revising:
             return from_thread.run(revision_sources)
-        return search(args, trusted)
+        try:
+            local = search(args, trusted)
+        except Exception:
+            if not body.use_web:
+                raise
+            retrieval_warnings.append("素材检索暂时失败，本轮尝试使用联网资料。")
+            local = {"status": "no_results", "sources": []}
+        sources = list(local['sources'])
+        if body.use_web:
+            query = args['query'][:300]
+            try:
+                if query not in web_cache:
+                    web_cache[query] = search_web(query)
+                for item in web_cache[query]:
+                    url = str(item.url)
+                    sid = uuid5(NAMESPACE_URL, url)
+                    sources.append({"evidence_id": "", "source_id": str(sid),
+                        "chunk_id": str(uuid5(sid, item.excerpt)), "source_version": 1,
+                        "source_kind": "fact", "title": item.title, "source_url": url,
+                        "excerpt": item.excerpt, "section": "网页搜索摘要（非全文）",
+                        "origin": "document", "page_number": None, "context_before": "", "context_after": "",
+                        "start_offset": 0, "end_offset": len(item.excerpt), "similarity": 0,
+                        "method": "keyword", "web_result": True,
+                        "retrieved_at": item.retrieved_at.isoformat()})
+                if not web_cache[query]:
+                    retrieval_warnings.append("联网搜索未找到结果；回答仅使用本轮实际取得的素材。")
+            except Exception:
+                retrieval_warnings.append("联网搜索暂不可用；已保留素材检索结果，可稍后重试。")
+        for index, source in enumerate(sources, 1):
+            source['evidence_id'] = f"E{index}"
+        return {"status": "ok" if sources else "no_results", "sources": sources}
 
     def revise(args: dict, trusted: Mapping[str, Any]) -> dict:
         if previous_draft is None or args["draft_id"] != str(previous_draft.id):
@@ -246,12 +287,14 @@ async def run_chat(
             classifier=classifier,
         )
     )
-    if state.get("intent") == Intent.CHAT and body.use_sources:
+    if state.get("intent") == Intent.CHAT and (body.use_sources or body.include_shared or body.use_web):
         state["retrieved_sources"] = chat_sources
         state.setdefault("result", {})["sources"] = chat_sources
     state["agent_role"] = body.agent_role
     state["agent_preferences"] = preferences.model_dump()
     state["activity"] = activity
+    state["retrieval_warnings"] = list(dict.fromkeys(retrieval_warnings))
+    state["use_web"] = body.use_web
     state.pop("memory_context", None)
     return state
 

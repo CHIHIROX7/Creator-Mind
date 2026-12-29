@@ -1,7 +1,8 @@
 import { request } from './client'
 
 export interface DiagramInput {
-  input_type: 'work' | 'source'
+  additional_inputs?: { input_type: 'work' | 'source' | 'shared'; input_id: string }[]
+  input_type: 'work' | 'source' | 'shared'
   input_id: string
   template: 'auto' | 'flowchart' | 'timeline' | 'outline'
   focus: string

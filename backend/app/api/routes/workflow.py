@@ -23,6 +23,8 @@ class CreationRequest(DraftRequest):
     source_ids: list[UUID] | None = Field(default=None, max_length=100)
     mode: Literal["keyword", "semantic"] = "keyword"
     shared_categories: list[str] | None = Field(default=None, max_length=13)
+    include_shared: bool = True
+    shared_material_ids: list[str] | None = Field(default=None, max_length=105)
 
 
 class CreationResponse(BaseModel):
@@ -63,6 +65,8 @@ async def run_creation(
             source_ids=body.source_ids if body.use_sources else [],
             mode=body.mode,
             shared_categories=body.shared_categories,
+            include_shared=body.include_shared,
+            shared_material_ids=body.shared_material_ids,
         ),
         "write_draft": write_draft,
     }

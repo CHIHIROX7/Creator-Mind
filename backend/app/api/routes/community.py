@@ -21,7 +21,8 @@ router = APIRouter(prefix="/community", tags=["community"])
 
 async def get_post(db: DbSession, post_id: UUID) -> CommunityPost:
     post = await db.get(CommunityPost, post_id)
-    if post is None:
+    author = await db.get(User, post.author_id) if post else None
+    if post is None or author is None or not author.is_active:
         raise HTTPException(404, "广场内容不存在")
     return post
 
@@ -66,10 +67,10 @@ async def list_posts(
     if mine:
         query = query.where(CommunityPost.author_id == identity.user.id)
     if saved:
-        query = query.join(
-            CommunityFavorite,
-            and_(CommunityFavorite.post_id == CommunityPost.id, CommunityFavorite.user_id == identity.user.id),
-        )
+        query = query.where(select(CommunityFavorite.id).where(
+            CommunityFavorite.post_id == CommunityPost.id,
+            CommunityFavorite.user_id == identity.user.id,
+        ).correlate(CommunityPost).exists())
     like_count = select(func.count(CommunityLike.id)).where(CommunityLike.post_id == CommunityPost.id).scalar_subquery()
     comment_count = select(func.count(CommunityComment.id)).where(CommunityComment.post_id == CommunityPost.id).scalar_subquery()
     liked = select(CommunityLike.id).where(
@@ -258,7 +259,10 @@ async def download_post(post_id: UUID, db: DbSession, identity: CurrentIdentity)
         source = await db.get(Source, post.source_id)
         if source is None:
             raise HTTPException(404, "原素材已删除")
-        data = await run_in_threadpool(read_source_object, source.object_key)
+        try:
+            data = await run_in_threadpool(read_source_object, source.object_key)
+        except Exception as exc:
+            raise HTTPException(503, "原素材暂时无法读取，请稍后重试") from exc
         filename, media_type = source.filename, source.content_type
     elif post.work_kind == "article":
         data, filename, media_type = post.content.encode("utf-8"), f"{post.title}.md", "text/markdown; charset=utf-8"
@@ -293,7 +297,8 @@ async def list_message_contacts(db: DbSession, identity: CurrentIdentity):
 
 @router.get("/messages/{user_id}")
 async def list_messages(user_id: UUID, db: DbSession, identity: CurrentIdentity):
-    if user_id == identity.user.id or await db.get(User, user_id) is None:
+    recipient = await db.get(User, user_id)
+    if user_id == identity.user.id or recipient is None or not recipient.is_active:
         raise HTTPException(404, "用户不存在")
     rows = list((await db.scalars(
         select(DirectMessage).where(or_(

@@ -5,6 +5,7 @@ import AppIcon from '@/components/AppIcon.vue'
 
 defineProps<{
   open: boolean
+  collapsed?: boolean
 }>()
 
 defineEmits<{
@@ -31,7 +32,7 @@ const navItems = [
     id="primary-navigation"
     aria-label="主导航"
     class="app-sidebar fixed inset-y-0 left-0 z-40 flex w-72 flex-col text-white transition-transform duration-300 ease-out lg:translate-x-0"
-    :class="open ? 'translate-x-0' : '-translate-x-full'"
+    :class="[open ? 'translate-x-0' : '-translate-x-full', { 'desktop-collapsed': collapsed }]"
   >
     <div class="sidebar-brand">
       <div class="brand-mark" aria-hidden="true">
@@ -83,6 +84,9 @@ const navItems = [
 .app-sidebar {
   background: #193e34;
   box-shadow: 18px 0 48px -38px rgba(8, 27, 23, 0.7);
+}
+@media (min-width: 1024px) {
+  .app-sidebar.desktop-collapsed { transform:translateX(-100%); visibility:hidden; }
 }
 
 .sidebar-brand {

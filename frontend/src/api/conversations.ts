@@ -27,17 +27,22 @@ export interface ChatRequest {
   use_sources: boolean
   source_ids: string[] | null
   search_mode: 'keyword' | 'semantic'
+  shared_material_ids?: string[] | null
+  use_web?: boolean
   include_shared?: boolean
   shared_categories?: string[] | null
 }
 
 export interface ChatEvidence {
+  source_url?: string | null
   evidence_id: string; source_id: string; chunk_id: string; title: string; excerpt: string
   page_number?: number | null; section?: string | null; start_offset: number; end_offset: number
   origin?: 'document' | 'image_analysis'
 }
 type VerificationStatus = 'verified' | 'partial' | 'not_verified'
 export interface ChatWorkflow {
+  retrieval_warnings?: string[]
+  use_web?: boolean
   agent_role?: AgentRole
   activity?: { tool: string; status: 'completed' | 'failed' | 'running' }[]
   status?: string

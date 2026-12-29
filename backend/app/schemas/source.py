@@ -40,7 +40,8 @@ class SearchRequest(BaseModel):
     kind: SourceKind = "fact"
     mode: Literal["semantic", "keyword"] = "semantic"
     source_ids: list[UUID] | None = None
-    include_shared: bool = False
+    shared_material_ids: list[str] | None = Field(default=None, max_length=105)
+    include_shared: bool = True
     shared_categories: list[str] | None = Field(default=None, max_length=13)
     limit: int = Field(default=8, ge=1, le=20)
 

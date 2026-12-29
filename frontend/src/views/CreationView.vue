@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, api, request, type Source } from '@/api/client'
 import ResearchResults from '@/components/ResearchResults.vue'
-import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
+import SharedMaterialPicker from '@/components/SharedMaterialPicker.vue'
 import CreationJobs from '@/components/CreationJobs.vue'
 import ArticleAssistant from '@/components/ArticleAssistant.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -95,6 +95,8 @@ const length = ref(800)
 const mode = ref('keyword')
 const sourceId = ref('none')
 const sharedCategory = ref('')
+const sharedMode = ref<'all' | 'selected' | 'none'>('all')
+const selectedSharedIds = ref<string[]>([])
 const materials = ref<Source[]>([])
 const materialsLoading = ref(false)
 const materialsError = ref('')
@@ -162,9 +164,11 @@ async function generate() {
   try {
     const body = JSON.stringify({
       topic: title.value.trim(), format: format.value, audience: audience.value,
-      length: length.value, use_sources: sourceId.value !== 'none',
-      mode: mode.value, source_ids: sourceId.value && sourceId.value !== 'none' ? [sourceId.value] : null,
-      shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
+      length: length.value, use_sources: sharedMode.value !== 'none',
+      mode: mode.value, source_ids: sharedMode.value === 'selected' ? selectedSharedIds.value.filter(id => materials.value.some(item => item.id === id)) : sharedMode.value === 'none' ? [] : null,
+      shared_categories: sharedMode.value === 'all' && sharedCategory.value ? [sharedCategory.value] : null,
+      shared_material_ids: sharedMode.value === 'selected' ? selectedSharedIds.value.filter(id => !materials.value.some(item => item.id === id)) : null,
+      include_shared: sharedMode.value !== 'none',
     })
     if (previous?.body !== body) previous = { body, key: crypto.randomUUID() }
     const result = await request<Omit<Draft, 'status'> & { id: string; status: Draft['status'] | 'queued' | 'running' }>('/workflow/jobs', {
@@ -354,7 +358,7 @@ onBeforeUnmount(() => {
     <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
     <div class="creation-heading">
       <div>
-        <h2>先把主题定下来。</h2>
+        <h2 class="page-main-title">先把主题定下来。</h2>
         <p>选好参考资料，写完草稿后，再检查关键说法。</p>
       </div>
       <ol class="creation-steps" aria-label="创作流程">
@@ -381,44 +385,40 @@ onBeforeUnmount(() => {
             <label class="block text-sm text-ink-700">目标字数<input v-model.number="length" type="number" required min="1" max="5000" class="field mt-2" /></label>
           </div>
         </details>
-        <label class="block text-sm text-ink-700">参考素材
-          <select v-model="sourceId" aria-label="素材范围" :disabled="busy || materialsLoading" class="field mt-2">
-            <option value="none">不选个人素材（可使用共享素材）</option>
-            <option value="">从全部可用素材中查找</option>
-            <option v-for="item in materials" :key="item.id" :value="item.id">{{ item.title }}</option>
-          </select>
-        </label>
-        <SharedCategorySelect v-model="sharedCategory" :disabled="busy" />
-        <label v-if="sourceId !== 'none'" class="block text-sm text-ink-700">查找方式
+        <label class="block text-sm text-ink-700">参考素材范围<select v-model="sharedMode" class="field mt-2" :disabled="busy"><option value="all">全部可用素材</option><option value="selected">选择素材</option><option value="none">不使用素材</option></select></label>
+
+            <SharedMaterialPicker :personal="materials" v-if="sharedMode === 'selected'" v-model="selectedSharedIds" :disabled="busy" />
+            <p v-if="sharedMode === 'selected' && !selectedSharedIds.length" class="text-sm text-amber-800">请选择素材，或切换为全部可用素材。</p>
+        <label v-if="sharedMode !== 'none'" class="block text-sm text-ink-700">查找方式
           <select v-model="mode" aria-label="检索方式" :disabled="busy" class="field mt-2">
             <option value="keyword">按关键词查找</option>
             <option value="semantic">按语义查找</option>
           </select>
         </label>
-        <p v-if="materialsLoading" role="status" class="text-xs text-ink-500">正在读取素材…</p>
-        <p v-if="materialsError" role="alert" class="text-xs text-rose-700">素材暂时无法读取，可直接写作。
+        <p v-if="materialsLoading" role="status" class="text-sm text-ink-500">正在读取素材…</p>
+        <p v-if="materialsError" role="alert" class="text-sm text-rose-700">素材暂时无法读取，可直接写作。
           <button type="button" class="underline" @click="loadMaterials">重新读取</button>
         </p>
         <button type="submit" class="btn-primary w-full" :disabled="busy || title.trim().length < 2 || title.trim().length > 1000">
           <AppIcon v-if="!busy" name="write" class="h-5 w-5" /><span v-else class="draft-spinner" aria-hidden="true"></span>{{ busy ? '正在生成文章…' : '生成文章' }}
         </button>
         <p v-if="error" role="alert" class="rounded-xl bg-rose-50 p-3 text-sm leading-6 text-rose-700">{{ error }}</p>
-        <p class="text-xs leading-5 text-ink-400">主题和所选资料会一起用于起草。</p>
+        <p class="text-sm leading-5 text-ink-400">主题和所选资料会一起用于起草。</p>
         <div v-if="!title.trim()" class="space-y-2 border-t border-ink-100 pt-4">
-          <p class="text-xs text-ink-500">试试这些主题</p>
-          <button v-for="idea in topicIdeas" :key="idea" type="button" class="block w-full rounded-lg px-2 py-2 text-left text-xs leading-5 text-brand-700 hover:bg-brand-50" @click="title = idea">{{ idea }} →</button>
+          <p class="text-sm text-ink-500">试试这些主题</p>
+          <button v-for="idea in topicIdeas" :key="idea" type="button" class="block w-full rounded-lg px-2 py-2 text-left text-sm leading-5 text-brand-700 hover:bg-brand-50" @click="title = idea">{{ idea }} →</button>
         </div>
       </form>
 
       <div class="min-w-0 space-y-5">
         <section class="manuscript-panel panel min-w-0 overflow-hidden" aria-label="文章正文">
           <div class="manuscript-header flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 px-5 py-4 sm:px-6">
-            <div class="flex flex-wrap items-center gap-3"><div><h3 class="text-base font-semibold text-ink-950">文章正文</h3></div><button type="button" class="btn-secondary text-xs" :aria-pressed="focused" @click="focused = !focused">{{ focused ? '返回创作设置' : '专注编辑' }}</button></div>
+            <div class="flex flex-wrap items-center gap-3"><div><h3 class="text-base font-semibold text-ink-950">文章正文</h3></div><button type="button" class="btn-secondary text-sm" :aria-pressed="focused" @click="focused = !focused">{{ focused ? '返回创作设置' : '专注编辑' }}</button></div>
             <div class="manuscript-file-actions flex flex-wrap gap-2">
-              <button type="button" class="btn-primary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy || saving" @click="saveWork">{{ saving ? '正在保存…' : workId ? '保存修改' : '保存到作品' }}</button>
-              <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="copyArticle"><AppIcon name="works" class="h-4 w-4" />复制正文</button>
-              <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="downloadArticle">下载文章</button>
-              <button type="button" class="btn-secondary px-3 py-2 text-xs" :disabled="!editor || editor.isEmpty || busy" @click="downloadFormattedArticle">导出 HTML</button>
+              <button type="button" class="btn-primary px-3 py-2 text-sm" :disabled="!editor || editor.isEmpty || busy || saving" @click="saveWork">{{ saving ? '正在保存…' : workId ? '保存修改' : '保存到作品' }}</button>
+              <button type="button" class="btn-secondary px-3 py-2 text-sm" :disabled="!editor || editor.isEmpty || busy" @click="copyArticle"><AppIcon name="works" class="h-4 w-4" />复制正文</button>
+              <button type="button" class="btn-secondary px-3 py-2 text-sm" :disabled="!editor || editor.isEmpty || busy" @click="downloadArticle">下载文章</button>
+              <button type="button" class="btn-secondary px-3 py-2 text-sm" :disabled="!editor || editor.isEmpty || busy" @click="downloadFormattedArticle">导出 HTML</button>
             </div>
           </div>
           <EditorToolbar :editor="editor" />
@@ -432,18 +432,18 @@ onBeforeUnmount(() => {
               <div class="paper-ending" aria-hidden="true"><span></span><AppIcon name="works" class="h-4 w-4" /><span></span></div>
             </div>
           </div>
-          <p class="manuscript-save-note border-t border-ink-100 px-5 py-3 text-xs leading-5 text-ink-500 sm:px-6">作品保存会保留正文与字体排版；复制正文和 TXT 下载仅保留文字，带排版的文件请导出 HTML。编辑草稿自动保存在此浏览器，正式归档请保存到作品。</p>
+          <p class="manuscript-save-note border-t border-ink-100 px-5 py-3 text-sm leading-5 text-ink-500 sm:px-6">作品保存会保留正文与字体排版；复制正文和 TXT 下载仅保留文字，带排版的文件请导出 HTML。编辑草稿自动保存在此浏览器，正式归档请保存到作品。</p>
         </section>
         <p v-if="exportMessage" role="status" class="px-1 text-sm text-brand-700">{{ exportMessage }}</p>
         <section v-if="applied" class="panel p-5 sm:p-6" aria-label="生成结果">
           <details open>
             <summary class="cursor-pointer text-sm font-medium text-brand-800">文章依据与核查结果</summary>
-            <p class="my-4 text-xs leading-5 text-ink-500">以下核查针对生成时的草稿快照，编辑后的正文需重新核查。</p>
+            <p class="my-4 text-sm leading-5 text-ink-500">以下核查针对生成时的草稿快照，编辑后的正文需重新核查。</p>
             <ResearchResults :sources="applied.sources" :verification="applied.verification" />
           </details>
         </section>
         <ArticleAssistant :editor="editor" :generating="busy" @title="title = $event" />
-        <p class="px-1 text-xs leading-6 text-ink-500">发布前请人工核对关键事实和引用，核查结果仅作为辅助。</p>
+        <p class="px-1 text-sm leading-6 text-ink-500">发布前请人工核对关键事实和引用，核查结果仅作为辅助。</p>
       </div>
     </div>
     <SaveWorkDialog v-if="saveOpen" :payload="{ title: title.trim() || '未命名文章', content: editor?.getText().trim() || '', project_id: projectId, kind: 'article', data: { doc: editor?.getJSON() || { type: 'doc', content: [] } } }" :work-id="workId" @saved="savedWork" @cancel="saveOpen = false" />

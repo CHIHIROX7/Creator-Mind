@@ -33,6 +33,8 @@ class GuideRequest(BaseModel):
     retrieval_scope: Literal["library", "web", "mixed"] = "library"
     mode: Literal["keyword", "semantic"] = "keyword"
     shared_categories: list[str] | None = Field(default=None, max_length=13)
+    shared_material_ids: list[str] | None = Field(default=None, max_length=105)
+    include_shared: bool = True
 
     @field_validator("audience")
     @classmethod
@@ -84,6 +86,8 @@ class GuideCardRetryRequest(BaseModel):
     retrieval_scope: Literal["library", "web", "mixed"] = "library"
     mode: Literal["keyword", "semantic"] = "keyword"
     shared_categories: list[str] | None = Field(default=None, max_length=13)
+    shared_material_ids: list[str] | None = Field(default=None, max_length=105)
+    include_shared: bool = True
     question: str = Field(min_length=4, max_length=300)
     paragraph_index: int = Field(ge=0)
 
@@ -166,6 +170,8 @@ async def build_card(
     search_query: str = "",
     retrieval_scope: Literal["library", "web", "mixed"] = "library",
     shared_categories: list[str] | None = None,
+    shared_material_ids: list[str] | None = None,
+    include_shared: bool = True,
 ) -> GuideCard:
     try:
         evidence = []
@@ -178,7 +184,8 @@ async def build_card(
                     context=paragraph_text[:1000],
                     mode=mode,
                     source_ids=source_ids,
-                    include_shared=True,
+                    include_shared=include_shared,
+                    shared_material_ids=shared_material_ids,
                     shared_categories=shared_categories,
                     limit=5,
                 ),
@@ -277,7 +284,7 @@ async def build_card(
         web_warning=web_warning,
         research_scope=retrieval_scope
         if retrieval_scope != "library"
-        else ("article_only" if source_ids == [] else "library"),
+        else ("article_only" if source_ids == [] and not include_shared else "library"),
         status="completed",
         question=question,
         paragraph_index=paragraph_index,
@@ -338,6 +345,8 @@ async def generate_guide(
                 retrieval_scope=body.retrieval_scope,
                 work_id=work.id,
                 shared_categories=body.shared_categories,
+                shared_material_ids=body.shared_material_ids,
+                include_shared=body.include_shared,
             )
         )
 
@@ -379,4 +388,6 @@ async def retry_guide_card(
         search_query=body.search_query,
         retrieval_scope=body.retrieval_scope,
         shared_categories=body.shared_categories,
+                shared_material_ids=body.shared_material_ids,
+                include_shared=body.include_shared,
     )

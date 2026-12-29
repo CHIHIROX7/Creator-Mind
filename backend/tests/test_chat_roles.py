@@ -99,3 +99,34 @@ async def test_writer_preferences_and_trace(monkeypatch):
     assert captured[0][0]["format"] == "随笔"
     assert "正式严谨" in captured[0][1]["memory_context"]
     assert [item["tool"] for item in state["activity"]] == ["search_materials", "write_draft"]
+
+
+@pytest.mark.anyio
+async def test_hybrid_chat_passes_local_and_web_evidence_to_model(monkeypatch):
+    from datetime import UTC, datetime
+    from app.schemas.web_search import WebEvidence
+    monkeypatch.setattr(chat, 'research_tools', lambda *a, **k: {'search_materials': lambda *a: {'status': 'ok', 'sources': [{'title': '个人与共享检索', 'excerpt': '素材原文', 'evidence_id': 'E1'}]}})
+    monkeypatch.setattr(chat, 'search_web', lambda query: [WebEvidence(evidence_id='W1', title='联网资料', url='https://example.org/reference', excerpt='联网摘要', retrieved_at=datetime.now(UTC))])
+    prompts = []
+    monkeypatch.setattr(chat, 'generate_text', lambda system, prompt: prompts.append(prompt) or '联合分析[1][2]')
+    body = ChatRequest(request_id=uuid4(), content='解释来源', mode='chat', use_sources=True, use_web=True)
+    state = await chat.run_chat(EmptyDatabase(), uuid4(), uuid4(), body, '', [])
+    assert state['status'] == 'completed'
+    assert '素材原文' in prompts[0] and '联网摘要' in prompts[0]
+    assert len(state['result']['sources']) == 2
+    assert state['result']['sources'][1]['source_url'] == 'https://example.org/reference'
+    assert state['result']['sources'][1]['section'] == '网页搜索摘要（非全文）'
+
+
+@pytest.mark.anyio
+async def test_web_failure_preserves_local_results_and_shows_warning(monkeypatch):
+    monkeypatch.setattr(chat, 'research_tools', lambda *a, **k: {'search_materials': lambda *a: {'status': 'ok', 'sources': [{'title': '本地资料', 'excerpt': '原文', 'evidence_id': 'E1'}]}})
+    def fail(query):
+        raise RuntimeError('unavailable')
+    monkeypatch.setattr(chat, 'search_web', fail)
+    monkeypatch.setattr(chat, 'generate_text', lambda *_: '依据本地资料回答')
+    body = ChatRequest(request_id=uuid4(), content='解释来源', mode='chat', use_sources=True, use_web=True)
+    state = await chat.run_chat(EmptyDatabase(), uuid4(), uuid4(), body, '', [])
+    assert state['status'] == 'completed'
+    assert len(state['result']['sources']) == 1
+    assert '联网搜索暂不可用' in state['retrieval_warnings'][0]

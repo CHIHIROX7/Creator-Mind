@@ -59,6 +59,8 @@ class ChatRequest(BaseModel):
     use_sources: bool = False
     source_ids: list[UUID] | None = Field(default=None, max_length=100)
     search_mode: Literal["semantic", "keyword"] = "keyword"
+    shared_material_ids: list[str] | None = Field(default=None, max_length=105)
+    use_web: bool = False
     include_shared: bool = True
     shared_categories: list[str] | None = Field(default=None, max_length=13)
     agent_role: Literal["auto", "editor", "researcher", "writer", "verifier"] = "auto"

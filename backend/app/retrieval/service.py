@@ -129,7 +129,7 @@ async def search_sources(
             source_filters.append(Source.id.in_(request.source_ids))
         else:
             source_filters.append(Source.id.in_([]))
-    available = await db.scalar(select(Source.id).where(*source_filters).limit(1))
+    available = None if request.source_ids == [] else await db.scalar(select(Source.id).where(*source_filters).limit(1))
     rows = []
     if available is not None and request.mode == "keyword":
         escaped = request.query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -206,11 +206,18 @@ async def search_sources(
             request.shared_categories,
             max(1, min(3, request.limit)),
             request.mode,
+            request.shared_material_ids,
         )
         known = {(item.source_id, item.chunk_id) for item in evidence}
-        evidence.extend(item for item in shared if (item.source_id, item.chunk_id) not in known)
-        evidence.sort(key=lambda item: item.similarity, reverse=True)
-        evidence = evidence[: request.limit]
+        shared = [item for item in shared if (item.source_id, item.chunk_id) not in known]
+        # Scores from vector distance and catalog keywords are not comparable.
+        # Reserve one result from each matching source pool before filling the limit.
+        if evidence and shared and request.limit >= 2:
+            evidence = [evidence[0], shared[0], *evidence[1:], *shared[1:]][:request.limit]
+        else:
+            evidence = (evidence + shared)[:request.limit]
+    for index, item in enumerate(evidence, 1):
+        item.evidence_id = f"E{index}"
     return SearchResponse(
         evidence=evidence,
         gap=(
@@ -245,8 +252,11 @@ async def search_shared_evidence(
     categories: list[str] | None,
     limit: int,
     mode: str,
+    material_ids: list[str] | None = None,
 ) -> tuple[list[EvidenceItem], str | None]:
-    ranked = rank_shared_materials(query, categories, limit * 3)
+    ranked = rank_shared_materials(query, categories, 105)
+    if material_ids is not None:
+        ranked = [(score, item) for score, item in ranked if item["id"] in material_ids]
     selected = ranked[:limit]
     if not selected:
         return [], None
@@ -271,10 +281,10 @@ async def search_shared_evidence(
                 source_version=1,
                 source_kind="fact",
                 title=f"{item['title']} · {'来源专题页' if page_text else '本站知识卡'}",
-                source_url=item["source_url"] if page_text else None,
+                source_url=item["source_url"],
                 excerpt=excerpt,
                 page_number=None,
-                section="原网页文字" if page_text else "本站知识卡（外部入口未逐卡核实）",
+                section="原网页文字" if page_text else "本站知识卡（来源网页本次未读取成功）",
                 context_before="",
                 context_after="",
                 origin="document",
@@ -330,7 +340,7 @@ async def resolve_citation(
                 chunk_id=chunk_id,
                 status="missing",
                 title=shared_item["title"],
-                source_url=shared_item["source_url"] if page_text else None,
+                source_url=shared_item["source_url"],
                 source_version=1,
             )
         return CitationResponse(
@@ -338,7 +348,7 @@ async def resolve_citation(
             chunk_id=chunk_id,
             status="valid",
             title=shared_item["title"],
-            source_url=shared_item["source_url"] if page_text else None,
+            source_url=shared_item["source_url"],
             source_version=1,
             excerpt=excerpt,
             section="原网页文字" if page_text else "本站知识卡",

@@ -44,7 +44,7 @@ describe('conversation identity boundary', () => {
     await flushPromises()
     expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ agent_role: 'verifier', agent_preferences: { audience: '普通读者', tone: 'natural', format: '科普文章' } }))
   })
-  it('includes ready attachments in the actual chat request', async () => {
+  it('searches all available materials including ready attachments with web enabled', async () => {
     vi.mocked(conversationsApi.chat).mockResolvedValue({ user_message: { id: 'u', conversation_id: 'one', role: 'user', content: '概括附件', created_at: '2026-01-01' }, assistant_message: null, status: 'completed' })
     wrapper = mount(ConversationsView)
     await flushPromises()
@@ -52,7 +52,7 @@ describe('conversation identity boundary', () => {
     await wrapper.get('textarea').setValue('概括附件')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ use_sources: true, source_ids: ['attached'] }))
+    expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ use_sources: true, source_ids: null, include_shared: true, use_web: true }))
   })
   it('snapshots unsent input before expiry and clears private data immediately', async () => {
     wrapper = mount(ConversationsView)
@@ -133,7 +133,7 @@ describe('conversation identity boundary', () => {
     await wrapper.get('textarea').setValue('帮我写文章')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ content: '帮我写文章', mode: 'auto', use_sources: false }))
+    expect(conversationsApi.chat).toHaveBeenCalledWith('one', expect.objectContaining({ content: '帮我写文章', mode: 'auto', use_sources: true, use_web: true }))
     expect(conversationsApi.send).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('这是文章正文')
     await wrapper.findAll('button').find((button) => button.text() === '带到文章编辑器')!.trigger('click')

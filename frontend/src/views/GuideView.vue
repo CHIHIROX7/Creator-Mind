@@ -13,7 +13,7 @@ import { rememberEditing } from '@/utils/editingHistory'
 import AppIcon from '@/components/AppIcon.vue'
 import GuideWelcome from '@/components/GuideWelcome.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
-import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
+import SharedMaterialPicker from '@/components/SharedMaterialPicker.vue'
 
 interface DisplayCard {
   searchQuery: string
@@ -33,6 +33,14 @@ const sources = ref<Source[]>([])
 const workId = ref('')
 const sourceScope = ref<'all' | 'selected' | 'none'>('all')
 const selectedSourceIds = ref<string[]>([])
+const selectedSharedIds = ref<string[]>([])
+const unifiedSelection = computed({
+ get: () => [...selectedSourceIds.value, ...selectedSharedIds.value],
+ set: (ids: string[]) => {
+  selectedSourceIds.value = ids.filter(id => sources.value.some(item => item.id === id))
+  selectedSharedIds.value = ids.filter(id => !sources.value.some(item => item.id === id))
+ }
+})
 const audience = ref('普通读者')
 const cardCount = ref(3)
 const retrievalScope = ref<'library' | 'web' | 'mixed'>('library')
@@ -190,13 +198,15 @@ function requestPayload(): GuideRequest {
     audience: audience.value.trim(),
     card_count: cardCount.value,
     mode: mode.value,
-    shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
+    shared_categories: sourceScope.value === 'selected' ? null : sharedCategory.value ? [sharedCategory.value] : null,
+    include_shared: sourceScope.value !== 'none',
+    shared_material_ids: sourceScope.value === 'selected' ? selectedSharedIds.value : null,
   }
 }
 
 async function generate() {
   if (generating.value || !workId.value) return
-  if (retrievalScope.value !== 'web' && sourceScope.value === 'selected' && selectedSourceIds.value.length === 0) {
+  if (retrievalScope.value !== 'web' && sourceScope.value === 'selected' && selectedSourceIds.value.length === 0 && selectedSharedIds.value.length === 0) {
     error.value = '请至少选择一份参考素材，或改为搜索全部素材。'
     return
   }
@@ -269,7 +279,7 @@ async function retryCard(card: DisplayCard) {
   if (card.editing || card.needsReview) {
     if (!window.confirm('重新检索将重写这张卡的回答和解释，当前修改会被替换，继续吗？')) return
   }
-  if (retrievalScope.value !== 'web' && sourceScope.value === 'selected' && !selectedSourceIds.value.length) {
+  if (retrievalScope.value !== 'web' && sourceScope.value === 'selected' && !selectedSourceIds.value.length && !selectedSharedIds.value.length) {
     card.actionError = '请先选择参考素材。'
     return
   }
@@ -312,7 +322,7 @@ function jumpToCard(index: number) {
 }
 
 watch(
-  [workId, sourceScope, selectedSourceIds, audience, cardCount, mode],
+  [workId, sourceScope, selectedSourceIds, selectedSharedIds, sharedCategory, audience, cardCount, mode, retrievalScope],
   () => {
     if (!cards.value.length) return
     cards.value = []
@@ -399,7 +409,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
 <template>
   <div class="space-y-6">
     <DraftStatus :state="localDraft.state.value" :at="localDraft.savedAt.value" :recovery="localDraft.hasRecovery.value" @recover="localDraft.recover" @discard="localDraft.discard" />
-    <header class="guide-heading"><div><h2>从文章里，找到值得追问的问题。</h2><p class="guide-heading-description">提炼问题，结合资料解释，再核对每个关键说法。</p></div><div class="guide-heading-mark" aria-hidden="true"><AppIcon name="guide" class="h-9 w-9" /></div></header>
+    <header class="guide-heading"><div><h2 class="page-main-title">从文章里，找到值得追问的问题。</h2><p class="guide-heading-description">提炼问题，结合资料解释，再核对每个关键说法。</p></div><div class="guide-heading-mark" aria-hidden="true"><AppIcon name="guide" class="h-9 w-9" /></div></header>
     <p v-if="loadError" role="alert" class="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{{ loadError }}</p>
 
     <div class="grid items-start gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
@@ -438,7 +448,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
         </div>
 
         <label class="block">检索来源<select v-model="retrievalScope" aria-label="导读检索来源" class="field mt-2" :disabled="generating"><option value="library">本地素材库</option><option value="web">联网搜索（DDGS）</option><option value="mixed">本地 + 联网</option></select></label>
-        <SharedCategorySelect v-model="sharedCategory" :disabled="generating" />
+
         <p v-if="retrievalScope !== 'library'" class="text-sm text-ink-600">会发送问题或检索词进行联网搜索，不会自动上传整篇文章。无需搜索 API Key。</p>
         <fieldset v-if="retrievalScope !== 'web'" class="space-y-3">
           <legend class="text-sm font-medium text-ink-700">参考素材范围</legend>
@@ -446,10 +456,10 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
           <label class="guide-scope" :class="{ 'is-selected': sourceScope === 'all' }">
             <input v-model="sourceScope" class="sr-only" type="radio" value="all" :disabled="generating" />
             <span class="guide-scope-title">全部素材</span>
-            <span class="guide-scope-caption">在已就绪资料中查找</span>
+            <span class="guide-scope-caption">在个人资料与共享素材中查找</span>
           </label>
           <label class="guide-scope" :class="{ 'is-selected': sourceScope === 'selected' }">
-            <input v-model="sourceScope" class="sr-only" type="radio" value="selected" :disabled="generating || !sources.length" />
+            <input v-model="sourceScope" class="sr-only" type="radio" value="selected" :disabled="generating" />
             <span class="guide-scope-title">选择素材</span>
             <span class="guide-scope-caption">只引用你勾选的资料</span>
           </label>
@@ -459,16 +469,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
             <span class="guide-scope-caption">仅根据文章内容生成</span>
           </label>
           </div>
-          <Transition name="guide-expand">
-            <div v-if="sourceScope === 'selected'" class="guide-source-list">
-              <label v-for="source in sources" :key="source.id" class="guide-source-row">
-                <input v-model="selectedSourceIds" type="checkbox" :value="source.id" :disabled="generating" />
-                <span class="min-w-0 flex-1 break-words">{{ source.title }}</span>
-                <svg v-if="selectedSourceIds.includes(source.id)" aria-hidden="true" viewBox="0 0 20 20" class="h-4 w-4 shrink-0 text-brand-700"><path d="m4 10 4 4 8-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-              </label>
-              <p v-if="!sources.length" class="p-3 text-sm text-ink-500">还没有可检索的事实类素材。</p>
-            </div>
-          </Transition>
+
           <div v-if="sourceScope !== 'none'" class="grid grid-cols-2 gap-3">
             <label for="guide-search-mode" class="block text-sm font-medium text-ink-700">检索方式
               <select id="guide-search-mode" v-model="mode" class="field mt-2" :disabled="generating">
@@ -476,7 +477,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
                 <option value="semantic">语义</option>
               </select>
             </label>
-            <div class="flex items-end pb-2 text-xs leading-5 text-ink-500">
+            <div class="flex items-end pb-2 text-sm leading-5 text-ink-500">
               {{ mode === 'semantic' ? '按问题含义匹配相关片段' : '按问题关键词查找片段' }}
             </div>
           </div>
@@ -486,11 +487,12 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
         <p v-if="retrievalScope === 'library' && (sourceScope === 'none' || (sourceScope === 'all' && !sources.length))" class="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
           没有独立参考证据时仍可阅读文章解释，系统会明确提示尚未获得资料支持。
         </p>
-        <p v-if="sourceScope === 'selected' && !selectedSourceIds.length" role="status" class="text-sm text-amber-800">
+        <SharedMaterialPicker v-if="retrievalScope !== 'web' && sourceScope === 'selected'" v-model="unifiedSelection" :personal="sources" :disabled="generating" />
+        <p v-if="sourceScope === 'selected' && !selectedSourceIds.length && !selectedSharedIds.length" role="status" class="text-sm text-amber-800">
           请选择至少一份素材，或改为搜索全部素材。
         </p>
 
-        <button type="submit" class="btn-primary w-full" :disabled="loading || generating || !workId || !audience.trim() || (retrievalScope !== 'web' && sourceScope === 'selected' && !selectedSourceIds.length)">
+        <button type="submit" class="btn-primary w-full" :disabled="loading || generating || !workId || !audience.trim() || (retrievalScope !== 'web' && sourceScope === 'selected' && !selectedSourceIds.length && !selectedSharedIds.length)">
           <svg v-if="generating" aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 animate-spin"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="3" /><path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" /></svg>
           <svg v-else aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Zm7 11 .8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8L19 14Z" fill="currentColor" /></svg>
           {{ generating ? '正在生成问题、检索资料并核查…' : '生成互动导读' }}
@@ -517,7 +519,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
           <div v-else key="results" class="space-y-4">
             <div class="guide-results-head">
               <div class="min-w-0">
-                <p class="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">导读已准备好</p>
+                <p class="text-sm font-semibold uppercase tracking-[0.12em] text-brand-700">导读已准备好</p>
                 <h3 class="mt-1 truncate text-lg font-semibold text-ink-950">{{ works.find(item => item.id === workId)?.title }}</h3>
                 <p class="mt-1 text-sm text-ink-500">可保存到创作项目，之后继续阅读、编辑解释与回查依据。</p>
               </div>
@@ -677,7 +679,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
                           查看素材原文 <svg aria-hidden="true" viewBox="0 0 16 16" class="h-3.5 w-3.5"><path d="M3 8h9m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
                         </button>
                       </div>
-                      <p v-if="item.origin === 'image_analysis'" class="mt-2 text-xs text-amber-800">图片自动解析内容，请对照原图</p>
+                      <p v-if="item.origin === 'image_analysis'" class="mt-2 text-sm text-amber-800">图片自动解析内容，请对照原图</p>
                       <p class="mt-2 leading-7"><strong>简短大意：</strong>{{ referenceSummary(item.excerpt) }}</p>
                       <details class="mt-3"><summary class="cursor-pointer text-brand-700">查看检索内容</summary><blockquote class="mt-2 whitespace-pre-wrap break-words border-l-2 border-brand-300 pl-3 text-sm leading-6 text-ink-700">{{ item.excerpt }}</blockquote></details>
                     </article>
@@ -709,7 +711,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
 }
 .guide-scope:focus-within { @apply ring-2 ring-brand-400 ring-offset-2; }
 .guide-scope-title { @apply text-sm font-semibold text-ink-800; }
-.guide-scope-caption { @apply mt-0.5 text-xs leading-relaxed text-ink-500; }
+.guide-scope-caption { @apply mt-0.5 text-sm leading-relaxed text-ink-500; }
 .guide-source-list {
   @apply max-h-52 overflow-y-auto rounded-xl border border-ink-200 bg-ink-50/70 p-1.5;
 }
@@ -745,16 +747,16 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
 }
 .guide-summary > div + div { @apply border-l border-brand-100; }
 .guide-summary strong { @apply text-xl font-semibold tracking-tight text-ink-950 sm:text-2xl; }
-.guide-summary span { @apply text-xs leading-5 text-ink-600 sm:text-sm; }
+.guide-summary span { @apply text-sm leading-5 text-ink-600 sm:text-sm; }
 .guide-question-nav {
   @apply rounded-2xl border border-ink-200/80 bg-white px-4 py-3 shadow-panel sm:px-5;
 }
-.guide-question-label { @apply mb-2 text-xs font-semibold tracking-wide text-ink-500; }
+.guide-question-label { @apply mb-2 text-sm font-semibold tracking-wide text-ink-500; }
 .guide-question-link {
-  @apply flex max-w-[18rem] shrink-0 items-center gap-2 rounded-xl border border-ink-200 bg-white px-3 py-2 text-left text-xs text-ink-700 transition hover:border-brand-300 hover:bg-brand-50/50;
+  @apply flex max-w-[18rem] shrink-0 items-center gap-2 rounded-xl border border-ink-200 bg-white px-3 py-2 text-left text-sm text-ink-700 transition hover:border-brand-300 hover:bg-brand-50/50;
 }
 .guide-question-link span {
-  @apply grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-ink-50 text-xs font-semibold text-ink-500;
+  @apply grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-ink-50 text-sm font-semibold text-ink-500;
 }
 .guide-question-link.is-active { @apply border-brand-400 bg-brand-50 text-brand-900; }
 .guide-question-link.is-active span { @apply bg-brand-700 text-white; }
@@ -765,7 +767,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
   @apply grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-sm font-semibold text-brand-800;
 }
 .guide-status {
-  @apply inline-flex items-center rounded-full border border-brand-100 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800;
+  @apply inline-flex items-center rounded-full border border-brand-100 bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-800;
 }
 .guide-status.is-partial,
 .guide-status.is-review { @apply border-amber-200 bg-amber-50 text-amber-900; }
@@ -774,8 +776,8 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
 .guide-paragraph {
   @apply rounded-2xl border-l-4 border-brand-400 bg-brand-50/75 px-4 py-3.5 sm:px-5;
 }
-.guide-paragraph > div > p { @apply text-xs font-semibold text-brand-800; }
-.guide-inline-action { @apply inline-flex items-center gap-1 text-xs font-semibold text-brand-800 transition hover:text-brand-600; }
+.guide-paragraph > div > p { @apply text-sm font-semibold text-brand-800; }
+.guide-inline-action { @apply inline-flex items-center gap-1 text-sm font-semibold text-brand-800 transition hover:text-brand-600; }
 .guide-short-answer {
   @apply border-l-2 border-brand-500 pl-4 text-base font-semibold leading-7 text-ink-900 sm:text-lg;
 }
@@ -787,7 +789,7 @@ watch(() => route.query.savedWorkId, load, { immediate: true })
   @apply flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink-800 transition hover:bg-ink-50/80;
 }
 .guide-disclosure > summary::-webkit-details-marker { display: none; }
-.guide-disclosure > summary small { @apply ml-1.5 rounded-full bg-ink-100 px-2 py-0.5 text-xs font-medium text-ink-600; }
+.guide-disclosure > summary small { @apply ml-1.5 rounded-full bg-ink-100 px-2 py-0.5 text-sm font-medium text-ink-600; }
 .guide-chevron { @apply h-5 w-5 shrink-0 text-ink-400 transition-transform duration-150; }
 .guide-disclosure[open] .guide-chevron { transform: rotate(180deg); }
 .guide-disclosure > :not(summary) { @apply mx-4 mb-4; }

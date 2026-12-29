@@ -2,11 +2,15 @@
 import { computed, ref, watch } from 'vue'
 import { request, type Source } from '@/api/client'
 import ResearchResults from './ResearchResults.vue'
+import SharedMaterialPicker from './SharedMaterialPicker.vue'
 
 type Results = InstanceType<typeof ResearchResults>['$props']
 const props = defineProps<{ materials: Source[] }>()
 const ready = computed(() => props.materials.filter(s => s.kind === 'fact' && s.status === 'ready'))
 const scope = ref('')
+const sharedMode = ref<'all' | 'selected' | 'none'>('all')
+const sharedCategory = ref('')
+const selectedSharedIds = ref<string[]>([])
 const query = ref('')
 const mode = ref('keyword')
 const draft = ref('')
@@ -20,7 +24,7 @@ function reset() {
   verification.value = undefined
   error.value = ''
 }
-watch([query, mode, scope], reset)
+watch([query, mode, scope, sharedMode, sharedCategory, selectedSharedIds], reset)
 watch(ready, items => {
   if (scope.value && !items.some(s => s.id === scope.value)) scope.value = ''
 })
@@ -36,12 +40,14 @@ async function run(action: 'search' | 'verify') {
   try {
     if (action === 'search') {
       const body = { query: query.value.trim(), mode: mode.value, limit: 5,
-        source_ids: selected ? [selected] : null }
+        source_ids: sharedMode.value === 'selected' ? selectedSharedIds.value.filter(id => props.materials.some(item => item.id === id)) : sharedMode.value === 'none' ? [] : null, include_shared: sharedMode.value !== 'none',
+        shared_categories: sharedMode.value === 'all' && sharedCategory.value ? [sharedCategory.value] : null,
+        shared_material_ids: sharedMode.value === 'selected' ? selectedSharedIds.value.filter(id => !props.materials.some(item => item.id === id)) : null }
       const result = await request<{ evidence: Results['sources'] }>('/sources/search',
         { method: 'POST', body: JSON.stringify(body) }, { private: true })
       if (selected === scope.value) evidence.value = result.evidence
     } else if (evidence.value?.length) {
-      const body = { text: draft.value, chunk_ids: evidence.value.map(item => item.chunk_id) }
+      const body = { text: draft.value, source_ids: evidence.value.map(item => item.source_id), chunk_ids: evidence.value.map(item => item.chunk_id) }
       const result = await request<Results['verification']>('/sources/verify',
         { method: 'POST', body: JSON.stringify(body) }, { private: true })
       if (selected === scope.value) verification.value = result
@@ -57,16 +63,14 @@ async function run(action: 'search' | 'verify') {
 <template>
   <details class="panel p-5">
     <summary class="cursor-pointer font-semibold text-ink-950">检索资料与核查正文</summary>
+    <label class="mt-4 block text-sm">参考素材范围<select v-model="sharedMode" class="field mt-2" :disabled="busy"><option value="all">全部可用素材</option><option value="selected">选择素材</option><option value="none">不使用素材</option></select></label>
+
+    <SharedMaterialPicker :personal="materials" v-if="sharedMode === 'selected'" v-model="selectedSharedIds" :disabled="busy" />
     <fieldset :disabled="busy" class="mt-4 min-w-0 space-y-4 text-sm" :aria-busy="busy">
       <form class="flex flex-wrap gap-2" @submit.prevent="run('search')">
         <input v-model="query" required minlength="2" maxlength="1000" aria-label="检索主题"
                placeholder="输入主题或关键词" class="min-w-0 flex-1 rounded border p-2" />
-        <select v-model="scope" aria-label="素材范围" class="max-w-full rounded border p-2">
-          <option value="">全部已索引的事实素材</option>
-          <optgroup label="本页可检索素材">
-            <option v-for="item in ready" :key="item.id" :value="item.id">{{ item.title }}</option>
-          </optgroup>
-        </select>
+
         <select v-model="mode" aria-label="检索方式" class="rounded border p-2">
           <option value="keyword">关键词</option>
           <option value="semantic">语义检索</option>

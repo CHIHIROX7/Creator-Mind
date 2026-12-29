@@ -7,7 +7,7 @@ import ChatAttachments from '@/components/ChatAttachments.vue'
 import AgentIcon from '@/components/AgentIcon.vue'
 import ResearchResults from '@/components/ResearchResults.vue'
 import SourcePreview from '@/components/SourcePreview.vue'
-import SharedCategorySelect from '@/components/SharedCategorySelect.vue'
+import SharedMaterialPicker from '@/components/SharedMaterialPicker.vue'
 import { conversationsApi, type Conversation, type Message, type ChatRequest, type AgentRole } from '@/api/conversations'
 import { useAuthStore } from '@/stores/auth'
 import { useDraftsStore } from '@/stores/drafts'
@@ -17,6 +17,9 @@ const route = useRoute()
 const mode = ref<ChatRequest['mode']>('auto')
 const sourceScope = ref('none')
 const sharedCategory = ref('')
+const sharedMode = ref<'all' | 'selected' | 'none'>('all')
+const useWeb = ref(true)
+const selectedSharedIds = ref<string[]>([])
 const agentRole = ref<AgentRole>('auto')
 const preferencesOpen = ref(false)
 const historyOpen = ref(false)
@@ -283,11 +286,13 @@ async function sendMessage(retry?: ChatRequest) {
   const version = selectionVersion
   const body: ChatRequest = retry || {
     request_id: crypto.randomUUID(), content: text, mode: mode.value,
-    use_sources: sourceScope.value !== 'none' || attachmentIds.length > 0,
-    source_ids: sourceScope.value === '' ? null : [...new Set([...scopedIds, ...attachmentIds])].length ? [...new Set([...scopedIds, ...attachmentIds])] : null,
+    use_sources: sharedMode.value !== 'none' || attachmentIds.length > 0,
+    source_ids: sharedMode.value === 'all' ? null : [...new Set([...selectedSharedIds.value.filter(id => sources.value.some(item => item.id === id)), ...attachmentIds])],
     search_mode: searchMode.value,
-    include_shared: true,
-    shared_categories: sharedCategory.value ? [sharedCategory.value] : null,
+    use_web: useWeb.value,
+    shared_categories: sharedMode.value === 'all' && sharedCategory.value ? [sharedCategory.value] : null,
+      shared_material_ids: sharedMode.value === 'selected' ? selectedSharedIds.value.filter(id => !sources.value.some(item => item.id === id)) : null,
+      include_shared: sharedMode.value !== 'none',
     agent_role: agentRole.value,
     agent_preferences: { audience: audience.value, tone: tone.value, format: articleFormat.value },
   }
@@ -474,7 +479,7 @@ onMounted(async () => {
 <template>
   <div class="conversation-workspace space-y-5">
     <div>
-      <h2 class="mt-1 text-2xl font-semibold text-ink-950">
+      <h2 class="page-main-title mt-1">
         创作对话
       </h2>
       <p class="mt-2 text-sm text-ink-500">
@@ -511,7 +516,7 @@ onMounted(async () => {
           ＋ 新建对话
         </button>
 
-        <div class="mt-5 text-xs font-semibold text-ink-500">
+        <div class="mt-5 text-sm font-semibold text-ink-500">
           历史对话（{{ conversations.length }}）
         </div>
 
@@ -545,14 +550,14 @@ onMounted(async () => {
               <span class="block truncate text-sm font-medium text-ink-900">
                 {{ item.title }}
               </span>
-              <span class="block text-xs text-ink-400">
+              <span class="block text-sm text-ink-400">
                 {{ new Date(item.updated_at).toLocaleString('zh-CN') }}
               </span>
             </button>
 
             <button
               type="button"
-              class="rounded px-1 text-xs text-ink-500 hover:bg-white"
+              class="rounded px-1 text-sm text-ink-500 hover:bg-white"
               :aria-label="`重命名${item.title}`"
               title="重命名"
               :disabled="actionBusy"
@@ -563,7 +568,7 @@ onMounted(async () => {
 
             <button
               type="button"
-              class="rounded px-1 text-xs text-red-500 hover:bg-red-50"
+              class="rounded px-1 text-sm text-red-500 hover:bg-red-50"
               :aria-label="`删除${item.title}`"
               title="删除"
               :disabled="actionBusy"
@@ -595,8 +600,8 @@ onMounted(async () => {
               <p v-if="memory.summary" class="mt-3 text-sm leading-6 text-ink-600">{{ memory.summary.summary }}</p>
               <ul v-if="memory.long_term_memories.length" class="mt-3 space-y-2">
                 <li v-for="item in memory.long_term_memories" :key="item.id" class="flex items-start justify-between gap-3 rounded-xl border border-brand-100 bg-white px-3 py-2 text-sm">
-                  <span><span class="mr-2 text-xs text-brand-700">{{ item.memory_type === 'preference' ? '偏好' : item.memory_type === 'constraint' ? '约束' : '事实' }}</span>{{ item.content }}</span>
-                  <button type="button" class="shrink-0 text-xs text-rose-700 hover:underline" @click="deleteMemory(item.id)">删除</button>
+                  <span><span class="mr-2 text-sm text-brand-700">{{ item.memory_type === 'preference' ? '偏好' : item.memory_type === 'constraint' ? '约束' : '事实' }}</span>{{ item.content }}</span>
+                  <button type="button" class="shrink-0 text-sm text-rose-700 hover:underline" @click="deleteMemory(item.id)">删除</button>
                 </li>
               </ul>
               <p v-else class="mt-2 text-sm text-ink-500">目前没有长期记忆。用户明确表达的偏好或要求可能会被保存。</p>
@@ -607,7 +612,7 @@ onMounted(async () => {
               <legend>协作席位 <span>选择本轮负责人</span></legend>
               <div class="agent-choices"><button v-for="(role, index) in roles" :key="role.key" type="button" :aria-pressed="agentRole === role.key" @click="agentRole = role.key"><AgentIcon :role="role.key" class="seat-icon" /><span class="seat-number" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>{{ role.name }}<span class="seat-indicator" aria-hidden="true"></span></button></div>
               <p>{{ roles.find(role => role.key === agentRole)?.description }}</p>
-              <p v-if="['researcher', 'verifier'].includes(agentRole) && sourceScope === 'none'" role="status">当前未选择参考资料。请在下方选择素材；没有证据时无法核实事实。</p>
+              <p v-if="['researcher', 'verifier'].includes(agentRole) && sharedMode === 'none'" role="status">当前未使用素材库资料<span v-if="useWeb">，仍会尝试联网检索</span>；只有取得可回查的证据才能核实事实。</p>
               <button type="button" class="text-brand-700 underline" :aria-expanded="preferencesOpen" @click="preferencesOpen = !preferencesOpen">{{ preferencesOpen ? '收起角色偏好' : '设置角色偏好' }}</button>
               <div v-if="preferencesOpen" class="agent-preferences">
                 <label>目标读者<input v-model="audience" required maxlength="100" /></label>
@@ -646,7 +651,7 @@ onMounted(async () => {
                     : 'bubble-team text-ink-800'
                 "
               >
-                <p class="message-speaker mb-3 text-xs">
+                <p class="message-speaker mb-3 text-sm">
                   <span class="speaker-avatar" aria-hidden="true"><span v-if="message.role === 'user'">我</span><AgentIcon v-else :role="message.workflow_result?.agent_role || 'auto'" class="h-5 w-5" /></span>{{ roleName(message) }}
                 </p>
 
@@ -654,13 +659,14 @@ onMounted(async () => {
                   {{ message.content }}
                 </p>
 
-                <div v-if="messageSources(message).length" class="mt-3 flex flex-wrap gap-2"><button v-for="id in messageSources(message)" :key="id" type="button" class="rounded border border-brand-200 bg-white px-3 py-2 text-xs text-brand-800" @click="previewSource(id)">参考文件 · {{ sourceName(id) }}</button></div>
+                <div v-if="messageSources(message).length" class="mt-3 flex flex-wrap gap-2"><button v-for="id in messageSources(message)" :key="id" type="button" class="rounded border border-brand-200 bg-white px-3 py-2 text-sm text-brand-800" @click="previewSource(id)">参考文件 · {{ sourceName(id) }}</button></div>
                 <template v-if="message.role === 'assistant'">
+                  <p v-for="warning in message.workflow_result?.retrieval_warnings || []" :key="warning" role="status" class="my-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{{ warning }}</p>
                   <details v-if="message.workflow_result?.activity?.length" class="agent-record">
                     <summary>本轮协作记录（{{ message.workflow_result.activity.length }} 项）</summary>
                     <ol><li v-for="(step, index) in message.workflow_result.activity" :key="index"><span>{{ toolLabels[step.tool] || step.tool }}</span> · {{ step.status === 'completed' ? '已完成' : step.status === 'failed' ? '未完成' : '未确认' }}</li></ol>
                   </details>
-                  <div class="message-actions mt-4 flex flex-wrap gap-2 text-xs text-brand-700">
+                  <div class="message-actions mt-4 flex flex-wrap gap-2 text-sm text-brand-700">
                     <button type="button" :disabled="busy" @click="followUp(message, 'writer')">请作者改写</button>
                     <button type="button" :disabled="busy" @click="followUp(message, 'researcher')">请研究员补充来源</button>
                     <button type="button" :disabled="busy" @click="followUp(message, 'verifier')">请核查员检查</button>
@@ -672,20 +678,20 @@ onMounted(async () => {
                     <summary class="cursor-pointer text-sm text-brand-700">查看资料与核查结果</summary>
                     <ResearchResults class="mt-3" :sources="evidenceFor(message)" :verification="message.workflow_result?.result?.verification" />
                     <div class="mt-3 flex flex-wrap gap-2">
-                      <button v-for="source in evidenceFor(message).filter((item, i, all) => all.findIndex((other) => other.source_id === item.source_id) === i)" :key="source.source_id" type="button" class="rounded border bg-white px-2 py-1 text-xs" @click="previewSource(source.source_id)">预览全文 · {{ source.title }}</button>
+                      <button v-for="source in evidenceFor(message).filter((item, i, all) => all.findIndex((other) => other.source_id === item.source_id) === i)" :key="source.source_id" type="button" class="rounded border bg-white px-2 py-1 text-sm" @click="previewSource(source.source_id)">预览全文 · {{ source.title }}</button>
                     </div>
                   </details>
                 </template>
-                <div v-if="message.role === 'user' && message.workflow_result?.status === 'failed'" class="mt-2 text-xs text-red-700">
+                <div v-if="message.role === 'user' && message.workflow_result?.status === 'failed'" class="mt-2 text-sm text-red-700">
                   <p>{{ errorMessage(new Error(message.workflow_result.error_message || '这次回复未完成')) }}</p>
                   <button v-if="message.workflow_result.request" type="button" class="mt-1 underline" :disabled="busy" @click="sendMessage(message.workflow_result!.request)">重试这条消息</button>
                 </div>
-                <p class="mt-1 text-right text-xs opacity-50">
+                <p class="mt-1 text-right text-sm opacity-50">
                   {{ new Date(message.created_at).toLocaleString('zh-CN') }}
                 </p>
               </div>
             </div>
-            <div v-if="busy && pendingRequest?.conversationId === activeId" class="ml-auto max-w-[90%] rounded-2xl bg-brand-100 px-4 py-3"><p class="text-xs text-brand-800">我 · 发送中</p><p class="whitespace-pre-wrap break-words text-sm">{{ pendingRequest.body.content }}</p></div>
+            <div v-if="busy && pendingRequest?.conversationId === activeId" class="ml-auto max-w-[90%] rounded-2xl bg-brand-100 px-4 py-3"><p class="text-sm text-brand-800">我 · 发送中</p><p class="whitespace-pre-wrap break-words text-sm">{{ pendingRequest.body.content }}</p></div>
             <p v-if="busy" role="status" class="animate-pulse text-sm text-brand-700">正在处理这一轮，完成后显示回复与协作记录…</p>
           </div>
 
@@ -695,30 +701,29 @@ onMounted(async () => {
             @submit.prevent="sendMessage()"
           >
             <div v-if="!messages.length" class="mb-4 flex flex-wrap gap-2">
-              <button type="button" class="rounded-full border px-3 py-2 text-xs" @click="startPrompt('chat', '列出三个可以展开写作的选题，并说明各自适合查找什么资料')">拟三个选题</button>
-              <button type="button" class="rounded-full border px-3 py-2 text-xs" @click="startPrompt('retrieve_material', '查找关于')">查找资料</button>
-              <button type="button" class="rounded-full border px-3 py-2 text-xs" @click="startPrompt('create_content', '请写一篇关于')">写一篇文章</button>
-              <button type="button" class="rounded-full border px-3 py-2 text-xs" @click="startPrompt('fact_check', '请核查：')">核查表述</button>
+              <button type="button" class="rounded-full border px-3 py-2 text-sm" @click="startPrompt('chat', '列出三个可以展开写作的选题，并说明各自适合查找什么资料')">拟三个选题</button>
+              <button type="button" class="rounded-full border px-3 py-2 text-sm" @click="startPrompt('retrieve_material', '查找关于')">查找资料</button>
+              <button type="button" class="rounded-full border px-3 py-2 text-sm" @click="startPrompt('create_content', '请写一篇关于')">写一篇文章</button>
+              <button type="button" class="rounded-full border px-3 py-2 text-sm" @click="startPrompt('fact_check', '请核查：')">核查表述</button>
             </div>
             <ChatAttachments ref="attachmentPicker" hide-trigger :key="activeId" :disabled="busy || actionBusy" @change="updateAttachments" @preview="preview = $event" />
             <details class="source-settings">
-              <summary>资料与处理设置 <span>{{ sourceScope === 'none' ? '未使用素材' : sourceScope === '' ? '全部事实素材' : '已选参考素材' }}</span></summary>
+              <summary>资料与处理设置 <span>{{ useWeb ? '联网＋' : '' }}{{ sharedMode === 'all' ? '全部素材' : sharedMode === 'selected' ? `已选 ${selectedSharedIds.length} 份素材` : '不使用素材库' }}</span></summary>
             <div class="mb-3 grid gap-2 sm:grid-cols-2">
-              <label v-if="agentRole === 'auto'" class="text-xs text-ink-500">处理方式
+              <label v-if="agentRole === 'auto'" class="text-sm text-ink-500">处理方式
                 <select v-model="mode" aria-label="处理方式" class="mt-1 w-full rounded-lg border bg-white p-2 text-sm" :disabled="busy">
                   <option value="auto">自动识别</option><option value="chat">聊想法</option><option value="retrieve_material">查找资料</option><option value="create_content">生成文章</option><option value="fact_check">事实核查</option>
                 </select>
               </label>
-              <label class="text-xs text-ink-500">参考资料
-                <select v-model="sourceScope" aria-label="参考资料" class="mt-1 w-full rounded-lg border bg-white p-2 text-sm" :disabled="busy">
-                  <option value="none">不选个人素材</option><option value="">全部事实素材</option>
-                  <option v-if="pickedSources.length" value="picked">刚才检索到的素材（{{ pickedSources.length }} 份）</option>
-                  <option v-for="source in sources" :key="source.id" :value="source.id">{{ source.title }}</option>
-                </select>
-              </label>
+
             </div>
-            <SharedCategorySelect v-model="sharedCategory" :disabled="busy" />
-            <label v-if="sourceScope !== 'none'" class="mb-3 flex items-center gap-2 text-xs text-ink-500">检索方式
+            <label class="mb-3 flex items-center gap-2 text-base"><input v-model="useWeb" type="checkbox" :disabled="busy" />联网搜索补充资料</label>
+            <p class="mb-3 text-sm text-ink-500">联网会发送问题或检索词，不上传整篇素材。结果展示来源链接；摘要不等于网页全文。</p>
+            <label class="block text-sm text-ink-700">参考素材范围<select v-model="sharedMode" class="field mt-2" :disabled="busy"><option value="all">全部可用素材</option><option value="selected">选择素材</option><option value="none">不使用素材</option></select></label>
+
+            <SharedMaterialPicker :personal="sources" v-if="sharedMode === 'selected'" v-model="selectedSharedIds" :disabled="busy" />
+            <p v-if="sharedMode === 'selected' && !selectedSharedIds.length" class="text-sm text-amber-800">请选择素材，或切换为全部可用素材。</p>
+            <label v-if="sharedMode !== 'none'" class="mb-3 flex items-center gap-2 text-sm text-ink-500">检索方式
               <select v-model="searchMode" aria-label="检索方式" class="rounded border bg-white p-1"><option value="keyword">关键词检索</option><option value="semantic">语义检索</option></select>
             </label>
             </details>
@@ -737,7 +742,7 @@ onMounted(async () => {
             ></textarea>
 
             <div class="mt-2 flex items-center justify-between gap-3">
-              <span class="composer-hint text-xs text-ink-500">Enter 发送 · Shift+Enter 换行</span>
+              <span class="composer-hint text-sm text-ink-500">Enter 发送 · Shift+Enter 换行</span>
 
               <div class="composer-actions">
                 <button type="button" class="btn-secondary" :disabled="!attachmentPicker?.canAdd" title="PDF、Markdown、TXT、图片；最多 5 个，每个 20 MiB" @click="attachmentPicker?.openPicker()">

@@ -7,7 +7,7 @@ vi.mock('@/api/client', () => ({ request: vi.fn() }))
 
 it('keeps citation order and clears stale results on edits', async () => {
   const evidence = ['b', 'a'].map((chunk_id, i) => ({
-    chunk_id, evidence_id: 'E' + (i + 1), title: '年报', excerpt: '图书馆开放',
+    chunk_id, source_id: 'source-' + i, evidence_id: 'E' + (i + 1), title: '年报', excerpt: '图书馆开放',
   }))
   vi.mocked(request).mockResolvedValueOnce({ evidence }).mockResolvedValueOnce({
     status: 'verified', verification_notes: [{ status: 'verified', message: '原文一致' }],
@@ -22,7 +22,7 @@ it('keeps citation order and clears stale results on edits', async () => {
   await verify.trigger('click')
   await flushPromises()
   expect(request).toHaveBeenLastCalledWith('/sources/verify', {
-    method: 'POST', body: JSON.stringify({ text: '图书馆开放[1]', chunk_ids: ['b', 'a'] }),
+    method: 'POST', body: JSON.stringify({ text: '图书馆开放[1]', source_ids: ['source-0', 'source-1'], chunk_ids: ['b', 'a'] }),
   }, { private: true })
   expect(panel.text()).toContain('原文一致')
   await panel.get('textarea').setValue('已修改')

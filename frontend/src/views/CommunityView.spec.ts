@@ -90,6 +90,24 @@ describe('community plaza', () => {
     expect(wrapper.get('.community-access').text()).toBe('开放下载与加入')
   })
 
+  it('hides download and import controls on the publisher own posts', async () => {
+    auth.user = { id: material.author_id, username: 'publisher' }
+    await flushPromises()
+    const actions = wrapper.get('.community-actions').text()
+    expect(actions).not.toContain('下载')
+    expect(actions).not.toContain('添加到我的')
+    expect(actions).toContain('撤下')
+  })
+
+  it('does not show the previous feed as favorites when loading fails', async () => {
+    mocks.request.mockRejectedValue(new Error('数据服务暂时不可用'))
+    const saved = wrapper.findAll('.community-tabs button').find(button => button.text() === '我的收藏')!
+    await saved.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.community-card')).toHaveLength(0)
+    expect(wrapper.get('[role="alert"]').text()).toContain('数据服务暂时不可用')
+  })
+
   it('opens publishing in the modal layer and sends the selected work settings', async () => {
     await wrapper.get('.community-heading-actions button').trigger('click')
     await flushPromises()

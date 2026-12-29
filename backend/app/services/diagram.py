@@ -13,7 +13,7 @@ from app.core.errors import ApiError
 from app.models.source import SourceChunk
 from app.schemas.diagram import Diagram, DiagramNode, DiagramRequest, Evidence, Generated
 from app.schemas.source import SearchRequest
-from app.retrieval.service import search_sources
+from app.retrieval.service import search_shared_evidence
 from app.services.llm import ModelError, generate_text
 from app.services.source_storage import get_owned_source
 
@@ -30,6 +30,7 @@ SYSTEM = """你是知识图解编辑，负责提炼结构而非摘录长句。�
 提炼 2–8 个不同节点；材料不足可少于两个。heading 以 4–12 字为宜，最多 20 字；
 text 以 15–35 字为宜，最多 50 字。一节点一要点，允许忠于原文的转述和合并重复观点。
 不要复制整段，不输出 Markdown 标记、“快速回答”“深入解释”等模板词或任何占位提示。
+多份资料时，先综合共同观点、互补信息和差异；不能把不同来源的观点强行合并成同一事实。
 每个节点必须引用实际支撑它的证据编号。数字、时间、单位、否定和限定条件不得改写成相反含义。
 时间线的 time 必须来自该事件的原句；其他结构 time 为 null。标题不超过60字。"""
 
@@ -39,9 +40,41 @@ def clean_node_text(text: str) -> str:
     return re.sub(r"^(?:快速回答|深入解释|答案|说明)\s*[：:]\s*", "", text).strip()
 
 
-async def read_input(db: AsyncSession, user_id: UUID, body: DiagramRequest):
+async def read_input(db: AsyncSession, user_id: UUID, body: DiagramRequest, *, include_related: bool = True):
+    if body.additional_inputs:
+        inputs = [body, *body.additional_inputs]
+        budget = LIMIT // len(inputs)
+        evidence = []
+        titles = []
+        for item in inputs:
+            request = DiagramRequest(input_type=item.input_type, input_id=item.input_id,
+                                     template=body.template, focus=body.focus)
+            title, _, refs = await read_input(db, user_id, request, include_related=False)
+            titles.append(title)
+            remaining = budget
+            for ref in refs[:max(1, 100 // len(inputs))]:
+                if not remaining:
+                    break
+                excerpt = ref.excerpt[:remaining]
+                evidence.append(ref.model_copy(update={"id": f"E{len(evidence) + 1}",
+                    "location": f"{title} · {ref.location}", "excerpt": excerpt}))
+                remaining -= len(excerpt)
+        return "、".join(titles), f"联合分析 {len(inputs)} 份资料 · {sum(len(e.excerpt) for e in evidence)} 字符", evidence
     parts: list[tuple[str, str, UUID | None]] = []
     scope = "按原文顺序"
+    if body.input_type == "shared":
+        from app.services.shared_materials import shared_materials
+        from app.services.shared_resource_fetch import fetch_shared_resource
+        from starlette.concurrency import run_in_threadpool
+        item = next((item for item in shared_materials() if item['id'] == str(body.input_id)), None)
+        if item is None:
+            raise ApiError(404, "NOT_FOUND", "共享素材不存在")
+        try:
+            text, _ = await run_in_threadpool(fetch_shared_resource, item['source_url'])
+            location = "共享来源网页"
+        except ValueError:
+            text, location = item['content'], "共享知识卡（原网页本次未读取成功）"
+        return item['title'], location, [Evidence(id="E1", location=location, excerpt=text[:LIMIT], source_url=item['source_url'])]
     if body.input_type == "work":
         work = await owned_work(db, user_id, body.input_id)
         title = work.title
@@ -93,16 +126,13 @@ async def read_input(db: AsyncSession, user_id: UUID, body: DiagramRequest):
                     label += f"第 {row.page_number} 页"
                 parts.append((f"{label} · 片段 {row.ordinal + 1}", row.content, row.id))
 
-    shared = await search_sources(
-        db, user_id,
-        SearchRequest(
-            query=(body.focus.strip() or title)[:1000], mode="keyword",
-            source_ids=[], include_shared=True,
-            shared_categories=body.shared_categories, limit=3,
-        ),
-    )
+    shared = []
+    if include_related:
+        shared, _ = await search_shared_evidence(
+            (body.focus.strip() or title)[:1000], body.shared_categories, 3, "keyword"
+        )
     evidence = []
-    remaining = LIMIT - 2400
+    remaining = LIMIT
     for location, text, chunk_id in parts:
         if not remaining or len(evidence) == 100:
             break
@@ -114,7 +144,7 @@ async def read_input(db: AsyncSession, user_id: UUID, body: DiagramRequest):
         )
         remaining -= len(excerpt)
     remaining = LIMIT - sum(len(item.excerpt) for item in evidence)
-    for hit in shared.evidence:
+    for hit in shared:
         if not remaining or len(evidence) == 100:
             break
         excerpt = hit.excerpt[:min(remaining, 1800)]
@@ -287,6 +317,7 @@ def generate(body: DiagramRequest, title: str, scope: str, evidence: list[Eviden
         )
         else data.title,
         template=selected_template,
+        additional_inputs=body.additional_inputs,
         input_type=body.input_type,
         input_id=body.input_id,
         source_title=title,

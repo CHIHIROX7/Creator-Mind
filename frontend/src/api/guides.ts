@@ -49,6 +49,8 @@ export interface GuideResponse {
 }
 
 export interface GuideRequest {
+  shared_material_ids?: string[] | null
+  include_shared?: boolean
   shared_categories?: string[] | null
   retrieval_scope?: 'library' | 'web' | 'mixed'
   work_id: string
@@ -59,6 +61,8 @@ export interface GuideRequest {
 }
 
 export interface GuideCardRetryRequest {
+  shared_material_ids?: string[] | null
+  include_shared?: boolean
   shared_categories?: string[] | null
   retrieval_scope?: 'library' | 'web' | 'mixed'
   search_query?: string

@@ -60,7 +60,7 @@ it('cancels the displayed queued attempt', async () => {
     expect(request).toHaveBeenCalledWith('/workflow/jobs/xyz/cancel?attempt=2',
       expect.objectContaining({ method: 'POST' }), { private: true })
     expect(view.get('article').text()).toContain('已取消')
-    expect(view.find('article button').exists()).toBe(false)
+    expect(view.findAll('article button').map(button => button.text())).toEqual(['删除任务'])
   } finally {
     view.unmount()
     confirm.mockRestore()

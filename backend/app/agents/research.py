@@ -187,6 +187,7 @@ def research_tools(
     mode: Literal["semantic", "keyword"] = "semantic",
     shared_categories: list[str] | None = None,
     include_shared: bool = True,
+    shared_material_ids: list[str] | None = None,
 ) -> ToolRegistry:
     """Bind trusted user/scope. Run the sync workflow via anyio.to_thread.run_sync."""
 
@@ -195,11 +196,14 @@ def research_tools(
         scope = source_ids
         if requested:
             scope = [sid for sid in requested if source_ids is None or sid in source_ids]
+            if not scope:
+                return {"status": "no_results", "sources": []}
         request = SearchRequest(
             query=args["query"].strip()[:1000],
             mode=mode,
             source_ids=scope,
             include_shared=include_shared,
+            shared_material_ids=shared_material_ids,
             shared_categories=shared_categories,
             limit=args["limit"],
         )

@@ -41,8 +41,8 @@ async function openPage() {
 it('accepts source preselection and excludes pending assets', async () => {
   query.sourceId = 's'
   const view = await openPage()
-  expect(view.get('select').element.value).toBe('s')
-  expect(view.get('option[value="p"]').attributes('disabled')).toBeDefined()
+  expect(view.findComponent({ name: 'SharedMaterialPicker' }).props('modelValue')).toEqual(['s'])
+  expect(view.findComponent({ name: 'SharedMaterialPicker' }).text()).not.toContain('未就绪')
   view.unmount()
 })
 
@@ -93,7 +93,7 @@ it.each(['success', 'error'])('ignores obsolete %s and finally after changing th
   routeState.current!.query = { sourceId: 's' }
   await flushPromises()
   expect(signals[0].aborted).toBe(true)
-  expect(view.get('select').element.value).toBe('s')
+  expect(view.findComponent({ name: 'SharedMaterialPicker' }).props('modelValue')).toEqual(['s'])
   await view.get('form').trigger('submit')
   await flushPromises()
   const old: Diagram = { title: '旧图解', template: 'flowchart', input_id: 'w', input_type: 'work', source_title: '作品标题', scope: '全部', evidence: [], nodes: [{order:1,text:'节点',time:null,status:'needs_review',evidence_ids:[]}] }
@@ -107,5 +107,20 @@ it.each(['success', 'error'])('ignores obsolete %s and finally after changing th
   await flushPromises()
   expect(view.findComponent({ name: 'DiagramPreview' }).props('diagram').input_id).toBe('s')
   expect(view.get('fieldset').attributes('disabled')).toBeUndefined()
+  view.unmount()
+})
+
+
+it('submits personal and shared materials together without importing shared cards', async () => {
+  query.sourceId = 's'
+  const view = await openPage()
+  const picker = view.findComponent({ name: 'SharedMaterialPicker' })
+  picker.vm.$emit('update:modelValue', ['s', 'music-rhythm'])
+  await flushPromises()
+  vi.mocked(generateDiagram).mockResolvedValueOnce({ title: '联合图解', template: 'outline', input_type: 'source', input_id: 's', additional_inputs: [{ input_type: 'shared', input_id: 'music-rhythm' }], source_title: '两份资料', scope: '联合分析', evidence: [], nodes: [] })
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(generateDiagram).toHaveBeenCalledWith(expect.objectContaining({ input_type: 'source', input_id: 's', additional_inputs: [{ input_type: 'shared', input_id: 'music-rhythm' }] }), expect.any(AbortSignal))
+  expect(picker.props('modelValue')).toEqual(['s', 'music-rhythm'])
   view.unmount()
 })

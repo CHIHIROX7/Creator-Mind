@@ -221,7 +221,7 @@ async def test_search_reports_gap_before_calling_embedding_when_no_sources() -> 
             raise AssertionError("No embedding request expected")
 
     result = await search_sources(
-        EmptyDb(), USER_ID, SearchRequest(query="可信创作"), EmbeddingMustNotRun()
+        EmptyDb(), USER_ID, SearchRequest(query="可信创作", include_shared=False), EmbeddingMustNotRun()
     )
     assert result.evidence == []
     assert result.gap is not None
@@ -248,7 +248,7 @@ async def test_search_filters_user_and_returns_resolvable_evidence() -> None:
 
     class Result:
         def all(self) -> list[tuple[object, str, float]]:
-            return [(chunk, "参考资料", 0.2)]
+            return [(chunk, "参考资料", None, 0.2)]
 
     class FakeDb:
         query = None
@@ -266,7 +266,7 @@ async def test_search_filters_user_and_returns_resolvable_evidence() -> None:
             return [[0.1] * 768]
 
     db = FakeDb()
-    result = await search_sources(db, USER_ID, SearchRequest(query="可信创作"), FakeEmbedding())
+    result = await search_sources(db, USER_ID, SearchRequest(query="可信创作", include_shared=False), FakeEmbedding())
     sql = str(db.query.compile(dialect=postgresql.dialect()))
     assert "sources.user_id" in sql and "source_chunks.user_id" in sql
     assert "sources.status" in sql and "sources.kind" in sql

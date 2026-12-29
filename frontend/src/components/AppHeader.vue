@@ -28,7 +28,7 @@ const userInitial = computed(() => (auth.user?.display_name || auth.user?.userna
     <div class="flex min-w-0 items-center gap-3">
       <button
         type="button"
-        class="menu-toggle grid h-10 w-10 shrink-0 place-items-center rounded-lg lg:hidden"
+        class="menu-toggle grid h-10 w-10 shrink-0 place-items-center rounded-lg"
         aria-label="切换导航"
         aria-controls="primary-navigation"
         :aria-expanded="sidebarOpen"
